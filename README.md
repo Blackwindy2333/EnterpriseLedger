@@ -1,0 +1,210 @@
+# 企业台账管理系统（EnterpriseLedger）
+
+面向园区 / 楼宇出租管理的 Windows 桌面台账系统：企业档案、合同、租金段、收款流水、楼层房号、走访记录、提醒、汇总、Excel 导出、备份恢复、日志，一套装好即可使用。
+
+- **交付形态**：免安装绿色文件夹，x86 编译产物，双击 `EnterpriseLedger.exe` 即可运行。
+- **技术栈**：C# 7.3 / .NET Framework 4.8 / WinForms / System.Data.SQLite 1.0.119 / ClosedXML 0.105.1 / NLog 5.5.1。
+- **运行目录**：程序同目录下的 `Data\`、`Backup\`、`Logs\`、`Export\`，首次启动自动创建，不需要管理员权限、不联网。
+- **部署说明**：见 [docs/部署到Win7.md](docs/部署到Win7.md)。
+
+---
+
+## 1. 功能一览
+
+| 模块 | 说明 |
+|---|---|
+| 企业档案 | 新增 / 编辑 / 删除 / 关键字搜索（企业名、联系人、房号等）/ 按状态筛选；右侧详情展示联系方式、法人、备注、特别需求（离开输入框自动保存） |
+| 合同 | 一家企业可建多份合同，每份合同独立一行；合同可关联多个房号；合同期内（未结束）同一房号不能被两份合同同时占用；支持合同期、押金、状态、备注 |
+| 租金段 | 每份合同下可建多个租金段（期间、交租日、应收金额、备注），**没有实收字段**；应收金额必须 &gt; 0；银行转账等多笔收款全部来自「收款流水」 |
+| 收款流水 | 对同一租金段可新增 / 编辑 / 删除多笔收款，金额必须 &gt; 0，收款日期必填；超过应收只弹确认不阻断，照实计入年度汇总、不倒扣；删除租金段会提示并级联删除其收款流水 |
+| 租金属性 | 已收讫（累计实收 ≥ 应收，不提醒）、部分付款（含逾期显示）、逾期（显示逾期天数）、待交（到期前 30 天内显示剩余天数）、未到期；每条租金段的累计实收始终从收款流水聚合 |
+| 提醒中心 | 两类提醒独立计算：交租提醒（按租金段状态）与合同到期提醒（到期前 30 天提示「还有 N 天到期」，过期警示「已过期 N 天」）；启动时弹出，主窗体状态栏与按钮角标同步显示 |
+| 楼层 / 房号 | 楼层、房号自由增删改（自然排序）；楼层面积 = 已租面积 + 空置面积；有合同的房号不可删除 / 不可换楼层 |
+| 走访记录 | 每家企业多条走访记录（日期 + 内容），可新增 / 编辑 / 删除 |
+| 特别需求 | 每家企业一段特别需求文本，主界面右侧直接编辑，离开输入框或切换企业时自动保存 |
+| 费用汇总 | 按楼层 / 全楼汇总面积（已租、空置、出租率）；年度收租总额按 **每笔收款的 PayDate 归年**（方案 B），C# `decimal` 累加，跨年分次付款精确分摊 |
+| Excel 导出 | 4 个 Sheet：`明细`、`收款明细`、`汇总`、`走访记录`；表头蓝底白字、冻结首行、自动筛选、边框齐全；逾期行浅红底深红字、待交行浅黄底；列宽全部显式指定（不使用 `AdjustToContents()`）；导出后自检「收款明细按年合计 == 汇总年度收租总额」 |
+| 备份管理 | 每次启动自动备份（首次启动尚无历史数据时跳过），自动备份超过保留份数时只清理最旧的 `auto_` 文件，手动备份永不清理；恢复前先自动备份当前库，恢复后提示重启；可手动备份 / 恢复 / 删除 |
+| 系统设置 | 自动备份保留份数（默认 10，至少 1）、日志总量上限（默认 32 MB，至少 1 KB）、提醒提前天数（默认 30，范围 0–365） |
+| 日志 | NLog 按天写入 `Logs\ledger-{日期}.log`（UTF-8），记录启动环境（OS / CLR / 64bit进程 / 目录 / 版本）、数据库迁移、备份、清理、提醒计算与异常；启动时日志总量超过阈值会按时间清理最早的文件 |
+| 健壮性 | 全局异常处理（界面线程异常记录 + 友好提示；后台线程异常写日志）；所有数据库访问参数化；SQLite 外键开启、事务保证一致性 |
+
+---
+
+## 2. 解决方案结构
+
+```
+EnterpriseLedger\
+├── EnterpriseLedger.sln                     解决方案（Debug|x86、Release|x86）
+├── README.md                                本文件
+├── LICENSE
+├── docs\
+│   └── 部署到Win7.md                         Win7 前置补丁、部署、自检与常见问题
+├── scripts\
+│   └── verify-release.ps1                    交付前打包自检脚本
+├── src\
+│   └── EnterpriseLedger\
+│       ├── EnterpriseLedger.csproj           经典 csproj，net48，x86，构建后 Win7 兼容性校验
+│       ├── App.config                        supportedRuntime v4.0 / .NETFramework 4.8
+│       ├── app.manifest                      Win7 supportedOS、dpiAware（不含 dpiAwareness）
+│       ├── NLog.config                       日志目标（程序目录\Logs\ledger-{shortdate}.log）
+│       ├── Program.cs                        启动流程 + 全局异常处理
+│       ├── Core\                             路径（AppPaths）、数据库连接/PRAGMA（DbContext）、
+│       │                                     日志（Logger）、服务装配（AppServices）、业务异常
+│       ├── Data\                             建库 / 迁移（DatabaseInitializer）、SQL 小工具
+│       │   └── Repositories\                 9 个仓储（Floor/Room/Enterprise/Contract/ContractRoom/
+│       │                                     RentSegment/Payment/VisitRecord/AppSetting）
+│       ├── Models\                           纯数据模型、枚举、提醒/汇总 DTO、设置键
+│       ├── Services\                         业务服务：Enterprise/Contract/RentSegment/Payment/Floor/Room/
+│       │                                     Visit/Setting/Reminder/Summary/LedgerQuery/ExcelExport/
+│       │                                     Backup/LogCleanup
+│       ├── Sql\V1__init.sql                  全量 DDL（内嵌资源，user_version 迁移）
+│       ├── UI\                               MainForm 及 12 个编辑 / 管理窗体、Theme 主题
+│       └── Utils\                            金额格式化、日期校验、自然排序
+└── tests\
+    └── EnterpriseLedger.Tests\               单元测试 + STA 界面冒烟测试（xUnit，独立临时数据目录）
+```
+
+> 与实现计划中的范例目录略有差异：仓储统一放在 `Data\Repositories`，服务按实体拆分并集中在 `Services\`，`Settings` 逻辑在 `SettingService`；对外行为、DDL 与业务规则按计划实现。`UI\Theme.cs` 集中了配色与控件工厂，`UI\MainForm.cs` 为「左列表 + 右详情」主窗体。
+
+---
+
+## 3. 构建与测试（开发机）
+
+本机开发环境（已实测）：
+
+- Visual Studio：`D:\Microsoft Visual Studio\18\Community`
+- MSBuild：`D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe`
+- vstest：`D:\Microsoft Visual Studio\18\Community\Common7\IDE\Extensions\TestPlatform\vstest.console.exe`
+- NuGet 镜像源（优先使用）：`https://repo.huaweicloud.com/repository/nuget/v3/index.json`
+
+### 3.1 还原依赖（首次 / 清理后）
+
+```powershell
+$msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
+& $msb "EnterpriseLedger.sln" /t:Restore /p:Configuration=Release /p:Platform=x86 `
+     /p:RestoreSources="https://repo.huaweicloud.com/repository/nuget/v3/index.json"
+```
+
+也可以在 Visual Studio 中打开 `EnterpriseLedger.sln`，选择 `Release | x86` 生成（NuGet 包还原由 IDE 完成）。
+
+### 3.2 生成 Release x86
+
+```powershell
+& $msb "EnterpriseLedger.sln" /p:Configuration=Release /p:Platform=x86 /t:Build /v:minimal /nologo
+```
+
+- 输出：`src\EnterpriseLedger\bin\x86\Release\`（绿色文件夹，直接拷走即可运行）。
+- 构建后目标 `VerifyWin7Compat` 会强制校验：目标框架 v4.8、PlatformTarget x86、`x86\SQLite.Interop.dll`、`NLog.config`、全部依赖 DLL、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一条不满足构建直接失败。
+- `CopyRbushSignedAlias` 会把包内实际文件名 `RBush.dll` 复制为清单要求的 `RBush.Signed.dll`。
+
+### 3.3 运行测试
+
+```powershell
+& "D:\Microsoft Visual Studio\18\Community\Common7\IDE\Extensions\TestPlatform\vstest.console.exe" `
+    "tests\EnterpriseLedger.Tests\bin\x86\Release\net48\EnterpriseLedger.Tests.dll" `
+    "/Logger:console;verbosity=normal"
+```
+
+- 测试类：`RentStatusTests`（状态机与边界）、`LedgerServiceTests`（DDL / 仓储 / 校验 / 房号占用 / 级联）、`ReminderAndSummaryTests`（提醒、跨年分次付款汇总）、`ExportTests`（四 Sheet 列名 / 样式 / 冻结 / 筛选 / 列宽 / 年度对账）、`BackupAndSettingsTests`（备份保留 / 手动备份 / 恢复 / 设置校验）、`LogCleanupTests`（32 MB 阈值）、`UiSmokeTests`（在 STA 线程真实创建并显示主窗体与全部对话框，含选中切换、搜索筛选、特别需求自动保存、同企业多合同切换租金段）。
+- 测试使用独立的临时数据目录和临时数据库，不触碰程序运行目录下的真实数据；测试结束后自动清理。
+
+---
+
+## 4. 运行
+
+1. 进入 `src\EnterpriseLedger\bin\x86\Release\`，双击 `EnterpriseLedger.exe`（或整个文件夹拷到任意可写目录，例如 `D:\企业台账\`）。
+2. 首次启动自动创建 `Data\`、`Backup\`、`Logs\`、`Export\` 四个目录并建库；第二次及以后每次启动会先自动备份。
+3. 启动时若存在提醒（交租提醒或合同到期提醒），会先弹出「提醒中心」；主窗体顶部状态栏始终汇总显示当前企业数、逾期笔数、待交笔数、合同将到期份数。
+4. 主窗体：左侧为企业列表（搜索 + 状态下拉筛选 + 新增 / 编辑 / 删除 / 刷新 / 提醒按钮），右侧依次为「企业信息 + 特别需求」「合同列表」「租金段列表」「走访记录」。选中企业后右侧自动联动；同一企业有多份合同时，选中哪份合同，下方就显示哪份合同的租金段。
+5. 导出：菜单「文件 → 导出 Excel」选择保存位置，默认文件名 `企业台账_yyyyMMdd_HHmmss.xlsx`；导出自带年度对账校验。
+
+---
+
+## 5. 关键业务规则
+
+### 5.1 租金状态判定（顺序不可颠倒）
+
+```
+paid = RentSegment.AmountPaid   // 始终 = Payments 中该租金段 Amount 之和（C# decimal 聚合，不读租金段表字段）
+① paid >= AmountDue                → Settled  已收讫（不提醒）
+② paid > 0                         → Partial  部分付款（警示；若已过交租日，同时给出逾期天数）
+③ daysToDue < 0                    → Overdue  逾期（警示，显示逾期天数）
+④ daysToDue <= 提醒提前天数（默认 30）→ DueSoon 待交（提示，显示剩余天数）
+⑤ 其他                             → NotDue   未到期（不提醒）
+daysToDue = (DueDate.Date - DateTime.Today).Days
+```
+
+### 5.2 合同到期提醒（与交租提醒独立计算）
+
+```
+daysToEnd = (EndDate.Date - DateTime.Today).Days
+daysToEnd > 30  → 不提醒
+daysToEnd >= 0  → 提示「还有 N 天到期」
+daysToEnd < 0   → 警示「已过期 N 天」
+```
+
+### 5.3 年度收租汇总（方案 B）
+
+按每笔收款的 `PayDate` 归年：`WHERE PayDate >= 'yyyy-01-01' AND PayDate <= 'yyyy-12-31'`，C# `decimal` 逐笔累加（禁止 SQL `SUM` 浮点累加）。
+
+验证用例：某租金段应收 12000，2025-12-20 收 6000、2026-01-05 收 6000 → 2025 年汇总 6000、2026 年汇总 6000。
+
+### 5.4 房号占用一致性
+
+- 合同关联房号时校验：同一房号在合同期间内不能被另一份「占用中」的合同同时占用（数据库层 + 服务层双重约束）。
+- 楼层面积：`已租面积 + 空置面积 = 楼层总面积`；出租率 = 已租面积 / 总面积（总面积为 0 时不除零）。
+
+### 5.5 默认值
+
+| 设置项 | 默认 | 有效范围 |
+|---|---|---|
+| 自动备份保留份数 `MaxAutoBackupCount` | 10 | ≥ 1 |
+| 日志总量上限 `LogMaxTotalBytes` | 33554432（32 MB） | ≥ 1024 |
+| 提醒提前天数 `RemindAdvanceDays` | 30 | 0–365 |
+
+---
+
+## 6. 数据库
+
+- 文件：`Data\ledger.db`（与 exe 同目录），SQLite，`user_version` 管理迁移；当前 `V1__init.sql`（版本 1）。
+- 主要表：`Floor`、`Room`、`Enterprise`、`Contract`、`ContractRoom`、`RentSegment`、`Payment`、`VisitRecord`、`AppSetting`。
+- 关键约束：金额字段用 `TEXT`/`decimal` 精确处理，外键级联 / 限制策略在 DDL 与服务层均有体现；`Payment` 对 `RentSegment` 外键 `ON DELETE CASCADE`（服务层在删除前额外给出确认）；`RentSegment` 没有实收字段。
+- 索引：常用外键、日期、状态列均有索引（见 [V1__init.sql](src/EnterpriseLedger/Sql/V1__init.sql)）。
+
+## 7. Excel 导出
+
+| Sheet | 内容 |
+|---|---|
+| `明细` | 企业 / 合同 / 租金段 / 楼层房号合并后的明细行（金额、日期、状态、逾期或剩余天数等），逾期行浅红底深红字，待交行浅黄底 |
+| `收款明细` | 每笔收款一行：企业、合同、租金所在期间、收款日期、金额、备注等 8 列，底部按年合计 |
+| `汇总` | 全楼 / 每层面积与出租率，以及按年收租总额 |
+| `走访记录` | 企业、走访日期、记录内容 |
+
+样式：表头蓝底白字加粗、冻结首行、自动筛选、四周边框、显式列宽。导出完成后程序会核对「收款明细」各年合计与「汇总」年度收租总额，不一致时给出提示并记录日志。
+
+## 8. 备份与日志
+
+- 备份目录 `Backup\`：`auto_yyyyMMdd_HHmmss.db`（自动，每次启动）、`manual_yyyyMMdd_HHmmss.db`（手动）、`auto_beforeRestore_yyyyMMdd_HHmmss.db`（恢复前自动备份当前库）。
+- 自动备份按保留份数清理最旧的自动备份；手动备份和恢复前备份不参与清理。
+- 恢复使用 SQLite 在线备份 API 将备份完整写回当前库，成功后提示重启程序；恢复前若当前库存在，先自动备份。
+- 日志 `Logs\ledger-yyyy-MM-dd.log`，UTF-8，`Info` 级别起；启动时累计大小超过 `LogMaxTotalBytes`（默认 32 MB）则删除最早日志直至低于阈值（当前正在写的日志不删除）。
+- 启动日志包含：`OS = ...`、`64bit进程 = False`（x86）、`CLR = ...`、`TargetFramework = .NETFramework,Version=v4.8`，用于核对运行环境。
+
+## 9. 需求默认决策
+
+实现计划 §15.1 中的未决项按以下合理默认处理（如需调整可在后续版本变更）：
+
+1. **押金归属**：合同级（`Contract.Deposit`）。
+2. **走访记录结构**：多条记录（日期 + 内容），不是企业下一个大文本框。
+3. **删除策略**：有关联数据禁止删除（企业有合同、楼层有房号、房号有合同关联、合同有租金段时）；删除租金段确认后级联删除其收款流水（按 Prompt 要求）。
+4. **提醒已读**：不记录已读状态，每次启动 / 刷新重算。
+5. **超收处理**：只弹确认不阻断，照实计入年度汇总、不倒扣。
+
+## 10. 验证记录（本交付）
+
+- Release | x86 构建成功（`VerifyWin7Compat` 通过）。
+- 全部自动化测试通过（见第 3.3 节，共 44 个：36 个单元测试 + 8 个界面冒烟测试）。
+- 将 `bin\x86\Release\` 整目录复制到一个干净临时目录后启动验证：窗口标题「企业台账管理系统」正常、`Data\` `Backup\` `Logs\` `Export\` 自动创建、`Data\ledger.db` 初始化、首次运行日志包含 `64bit进程 = False` 与 `.NETFramework,Version=v4.8`、无 Error；第二次启动自动生成 `Backup\auto_*.db`。
+- 交付路径 `D:\WorkBuddyWorkspace\EnterpriseLedger\` 包含完整解决方案、`src\EnterpriseLedger\bin\x86\Release\` 构建产物与 `docs\部署到Win7.md`。
+- **未完成的环境验证**：Win7 实机启动（本机为 Windows 11，无 Win7 环境）。请按 [docs/部署到Win7.md](docs/部署到Win7.md) 的「首次启动自检」在目标 Win7 SP1 机器上确认 `OS = Microsoft Windows NT 6.1.7601 Service Pack 1` 与 `64bit进程 = False`。
