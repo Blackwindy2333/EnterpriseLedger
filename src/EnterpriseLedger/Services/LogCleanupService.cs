@@ -45,11 +45,12 @@ namespace EnterpriseLedger.Services
             result.RemainingBytes = total;
             if (total <= maxTotalBytes) return result;
 
-            foreach (var f in files)
+            // 只遍历除最新一个之外的日志文件：最新文件是当前正在写入的，
+            // 即使前面的文件删除失败（被占用）也绝不能继续删到最新文件。
+            for (int i = 0; i < files.Length - 1; i++)
             {
                 if (total <= maxTotalBytes) break;
-                // 至少保留一个（最新的）日志文件
-                if (files.Length - result.DeletedFiles <= 1) break;
+                var f = files[i];
                 try
                 {
                     long len = f.Length;

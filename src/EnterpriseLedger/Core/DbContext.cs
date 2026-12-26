@@ -27,12 +27,17 @@ namespace EnterpriseLedger.Core
         {
             get
             {
-                return "Data Source=" + AppPaths.DbFile + ";" +
-                       "Version=3;" +
-                       "Journal Mode=Delete;" +
-                       "Synchronous=Full;" +
-                       "Foreign Keys=True;" +
-                       "Pooling=False;";
+                // 用连接串构造器转义路径（路径里出现分号、引号、等号时也不会破坏连接串）
+                var csb = new SQLiteConnectionStringBuilder
+                {
+                    DataSource = AppPaths.DbFile,
+                    Version = 3,
+                    JournalMode = SQLiteJournalModeEnum.Delete,
+                    SyncMode = SynchronizationModes.Full,
+                    ForeignKeys = true,
+                    Pooling = false
+                };
+                return csb.ConnectionString;
             }
         }
 
@@ -48,22 +53,44 @@ namespace EnterpriseLedger.Core
         public SQLiteConnection OpenRaw()
         {
             var conn = new SQLiteConnection(ConnectionString);
-            conn.Open();
-            using (var cmd = conn.CreateCommand())
+            try
             {
-                cmd.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
-                cmd.ExecuteNonQuery();
+                conn.Open();
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.CommandText = "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
+                    cmd.ExecuteNonQuery();
+                }
+                return conn;
             }
-            return conn;
+            catch
+            {
+                conn.Dispose(); // 打开或设置 PRAGMA 失败时不泄漏连接/文件句柄
+                throw;
+            }
         }
 
         /// <summary>以只读方式打开任意 SQLite 文件（用于校验备份文件）。</summary>
         public static SQLiteConnection OpenReadOnly(string filePath)
         {
-            var cs = "Data Source=" + filePath + ";Version=3;Read Only=True;Pooling=False;";
-            var conn = new SQLiteConnection(cs);
-            conn.Open();
-            return conn;
+            var csb = new SQLiteConnectionStringBuilder
+            {
+                DataSource = filePath,
+                Version = 3,
+                ReadOnly = true,
+                Pooling = false
+            };
+            var conn = new SQLiteConnection(csb.ConnectionString);
+            try
+            {
+                conn.Open();
+                return conn;
+            }
+            catch
+            {
+                conn.Dispose();
+                throw;
+            }
         }
 
         /// <summary>对当前数据库执行一条无参 SQL（内部维护用）。</summary>

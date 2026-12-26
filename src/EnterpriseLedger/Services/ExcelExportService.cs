@@ -363,6 +363,7 @@ namespace EnterpriseLedger.Services
             for (int i = 0; i < headers.Length; i++) ws.Cell(1, i + 1).Value = headers[i];
 
             int r = 2;
+            var yearTotals = new SortedDictionary<int, decimal>();
             foreach (var p in rows)
             {
                 ws.Cell(r, 1).Value = p.EnterpriseName ?? "";
@@ -378,8 +379,24 @@ namespace EnterpriseLedger.Services
                 ws.Cell(r, 6).Value = p.PayDate;
                 ws.Cell(r, 7).Value = p.Amount;
                 ws.Cell(r, 8).Value = p.Remark ?? "";
+                int payYear = p.PayDate.Year;
+                decimal yearSum;
+                yearTotals.TryGetValue(payYear, out yearSum);
+                yearTotals[payYear] = yearSum + p.Amount;
                 if (r % 2 == 1)
                     ws.Range(r, 1, r, headers.Length).Style.Fill.BackgroundColor = ZebraBg;
+                r++;
+            }
+
+            // 底部按年合计（与「汇总」的年度收租总额同源，导出后对账会再次校验）
+            foreach (var kv in yearTotals)
+            {
+                ws.Cell(r, 1).Value = kv.Key + " 年合计";
+                ws.Cell(r, 6).Value = "小计";
+                ws.Cell(r, 7).Value = kv.Value;
+                var totalLine = ws.Range(r, 1, r, headers.Length);
+                totalLine.Style.Font.Bold = true;
+                totalLine.Style.Fill.BackgroundColor = TotalBg;
                 r++;
             }
 
@@ -449,6 +466,7 @@ namespace EnterpriseLedger.Services
             totalRow.Style.Font.Bold = true;
             totalRow.Style.Fill.BackgroundColor = TotalBg;
             totalRow.Style.Border.TopBorder = XLBorderStyleValues.Medium;
+            int buildingTotalRow = r;
             r += 2;
 
             // 年度收租总额
@@ -461,13 +479,12 @@ namespace EnterpriseLedger.Services
             yearRow.Style.Fill.BackgroundColor = YearBg;
 
             // 数字格式
-            if (bs.Floors.Count > 0)
-            {
-                ws.Range(3, 2, 2 + bs.Floors.Count, 4).Style.NumberFormat.Format = "0.00";
-                ws.Range(3, 5, 2 + bs.Floors.Count, 5).Style.NumberFormat.Format = "0.00%";
-            }
+            ws.Range(3, 2, buildingTotalRow, 4).Style.NumberFormat.Format = "0.00";
+            ws.Range(3, 5, buildingTotalRow, 5).Style.NumberFormat.Format = "0.00%";
             ws.Range(r, 3, r, 3).Style.NumberFormat.Format = "0.00";
 
+            ws.Row(2).Height = 24;
+            ws.Range(2, 1, Math.Max(2, buildingTotalRow - 1), 5).SetAutoFilter();
             ws.Range(2, 1, r, 5).Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
             ws.Range(2, 1, r, 5).Style.Border.InsideBorder = XLBorderStyleValues.Hair;
 
@@ -475,9 +492,10 @@ namespace EnterpriseLedger.Services
             double[] widths = { 18, 15, 15, 15, 12 };
             for (int i = 0; i < widths.Length; i++) ws.Column(i + 1).Width = widths[i];
 
-            ws.PageSetup.PageOrientation = XLPageOrientation.Portrait;
+            ws.PageSetup.PageOrientation = XLPageOrientation.Landscape;
             ws.PageSetup.PaperSize = XLPaperSize.A4Paper;
             ws.PageSetup.FitToPages(1, 0);
+            ws.PageSetup.SetRowsToRepeatAtTop(2, 2);
         }
 
         // =====================================================================
@@ -506,6 +524,8 @@ namespace EnterpriseLedger.Services
             }
 
             ApplyCommonStyle(ws, headers.Length, r - 1);
+            // ApplyCommonStyle 会统一关闭自动换行，这里为走访内容单独重新开启（长文本折行完整显示）
+            ws.Column(3).Style.Alignment.WrapText = true;
             ws.Column(2).Style.NumberFormat.Format = "yyyy-MM-dd";
             ws.Column(1).Width = 22;
             ws.Column(2).Width = 13;

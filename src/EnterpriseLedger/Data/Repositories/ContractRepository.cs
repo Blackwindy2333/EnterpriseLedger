@@ -65,12 +65,24 @@ namespace EnterpriseLedger.Data.Repositories
 
         public long Insert(Contract c)
         {
+            long id;
+            using (var conn = _db.Open())
+            {
+                id = Insert(c, conn, null);
+            }
+            Logger.Info("新增合同：Id=" + c.Id + " 企业Id=" + c.EnterpriseId + " 编号=" + c.ContractNo + " " + c.StartDate.ToString("yyyy-MM-dd") + "~" + c.EndDate.ToString("yyyy-MM-dd"));
+            return id;
+        }
+
+        /// <summary>在调用方事务内新增合同（不提交、不记日志；由调用方在提交后记录）。</summary>
+        public long Insert(Contract c, SQLiteConnection conn, SQLiteTransaction tx)
+        {
             string now = DateHelper.NowStamp();
             c.CreatedAt = now;
             c.UpdatedAt = now;
-            using (var conn = _db.Open())
             using (var cmd = conn.CreateCommand())
             {
+                cmd.Transaction = tx;
                 cmd.CommandText = @"INSERT INTO Contract(EnterpriseId, ContractNo, StartDate, EndDate, Deposit, UnitPrice, Remark, CreatedAt, UpdatedAt)
                                     VALUES(@eid, @no, @start, @end, @deposit, @price, @remark, @created, @updated);
                                     SELECT last_insert_rowid();";
@@ -78,23 +90,31 @@ namespace EnterpriseLedger.Data.Repositories
                 cmd.Param("@created", c.CreatedAt).Param("@updated", c.UpdatedAt);
                 c.Id = Convert.ToInt64(cmd.ExecuteScalar());
             }
-            Logger.Info("新增合同：Id=" + c.Id + " 企业Id=" + c.EnterpriseId + " 编号=" + c.ContractNo + " " + c.StartDate.ToString("yyyy-MM-dd") + "~" + c.EndDate.ToString("yyyy-MM-dd"));
             return c.Id;
         }
 
         public void Update(Contract c)
         {
-            c.UpdatedAt = DateHelper.NowStamp();
             using (var conn = _db.Open())
+            {
+                Update(c, conn, null);
+            }
+            Logger.Info("修改合同：Id=" + c.Id);
+        }
+
+        /// <summary>在调用方事务内修改合同（不提交、不记日志）。</summary>
+        public void Update(Contract c, SQLiteConnection conn, SQLiteTransaction tx)
+        {
+            c.UpdatedAt = DateHelper.NowStamp();
             using (var cmd = conn.CreateCommand())
             {
+                cmd.Transaction = tx;
                 cmd.CommandText = @"UPDATE Contract SET ContractNo=@no, StartDate=@start, EndDate=@end, Deposit=@deposit,
                                     UnitPrice=@price, Remark=@remark, UpdatedAt=@updated WHERE Id=@id";
                 BindFields(cmd, c);
                 cmd.Param("@updated", c.UpdatedAt).Param("@id", c.Id);
                 cmd.ExecuteNonQuery();
             }
-            Logger.Info("修改合同：Id=" + c.Id);
         }
 
         /// <summary>删除合同：级联删除 房号关联 → 收款流水 → 租金段 → 合同（单事务）。</summary>

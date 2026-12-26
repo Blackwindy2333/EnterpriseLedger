@@ -66,11 +66,17 @@ namespace EnterpriseLedger.Services
 
         public void Save(AppSettings s)
         {
-            s.LogMaxTotalBytes = (long)(Math.Round(s.LogMaxTotalMB, 0) * 1024m * 1024m);
+            // 先把换算结果写回再做范围校验：超出上限的输入（如 99999 MB）不会先溢出成非法值。
+            decimal bytes = Math.Round(s.LogMaxTotalMB, 0) * 1024m * 1024m;
+            if (bytes > long.MaxValue) throw new BusinessException("日志上限不能大于 1024 MB。");
+            s.LogMaxTotalBytes = (long)bytes;
             Validate(s);
-            _repo.Set(AppSettingKeys.MaxAutoBackupCount, s.MaxAutoBackupCount.ToString());
-            _repo.Set(AppSettingKeys.LogMaxTotalBytes, s.LogMaxTotalBytes.ToString());
-            _repo.Set(AppSettingKeys.RemindAdvanceDays, s.RemindAdvanceDays.ToString());
+            _repo.SetMany(new[]
+            {
+                new System.Collections.Generic.KeyValuePair<string, string>(AppSettingKeys.MaxAutoBackupCount, s.MaxAutoBackupCount.ToString()),
+                new System.Collections.Generic.KeyValuePair<string, string>(AppSettingKeys.LogMaxTotalBytes, s.LogMaxTotalBytes.ToString()),
+                new System.Collections.Generic.KeyValuePair<string, string>(AppSettingKeys.RemindAdvanceDays, s.RemindAdvanceDays.ToString())
+            });
             Logger.Info("修改系统设置：最大自动备份数量=" + s.MaxAutoBackupCount +
                         "，日志上限=" + s.LogMaxTotalMB.ToString("0.##") + " MB" +
                         "，提前提醒天数=" + s.RemindAdvanceDays);

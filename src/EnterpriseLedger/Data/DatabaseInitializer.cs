@@ -15,7 +15,11 @@ namespace EnterpriseLedger.Data
     /// </summary>
     public static class DatabaseInitializer
     {
-        public static bool Initialize()
+        /// <param name="beforeMigration">
+        /// 可选回调：检测到已有数据库需要执行迁移时，在执行任何迁移脚本之前调用（用于迁移前自动备份）。
+        /// 回调抛出的异常会中止迁移，避免在没有任何安全备份的情况下改动旧库。
+        /// </param>
+        public static bool Initialize(Action beforeMigration = null)
         {
             bool isNew = !System.IO.File.Exists(AppPaths.DbFile);
             if (isNew)
@@ -45,6 +49,19 @@ namespace EnterpriseLedger.Data
                 }
 
                 var migrations = LoadMigrations();
+                int latestVersion = migrations[migrations.Count - 1].Version;
+                if (current > latestVersion)
+                    throw new BusinessException("数据库结构版本（V" + current + "）高于当前程序支持的版本（V" + latestVersion + "）。\r\n请使用更新版本的程序打开该数据库，或从 Backup 目录恢复与此程序版本匹配的备份。");
+
+                bool needsMigration = false;
+                foreach (var m in migrations)
+                {
+                    if (m.Version > current) { needsMigration = true; break; }
+                }
+                // 已有数据库升级前先自动备份一次（由调用方注入备份逻辑），防止迁移中途失败后旧数据无退路
+                if (needsMigration && !isNew && beforeMigration != null)
+                    beforeMigration();
+
                 foreach (var m in migrations)
                 {
                     if (m.Version <= current) continue;

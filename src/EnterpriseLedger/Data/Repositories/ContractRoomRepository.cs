@@ -62,41 +62,46 @@ namespace EnterpriseLedger.Data.Repositories
             using (var conn = _db.Open())
             using (var tx = conn.BeginTransaction())
             {
-                using (var cmd = conn.CreateCommand())
-                {
-                    cmd.Transaction = tx;
-                    cmd.CommandText = "UPDATE ContractRoom SET IsCurrent=0 WHERE ContractId=@cid AND IsCurrent=1";
-                    cmd.Param("@cid", contractId);
-                    cmd.ExecuteNonQuery();
-                }
-
-                var seen = new HashSet<long>();
-                foreach (long roomId in roomIds)
-                {
-                    if (!seen.Add(roomId)) continue;
-
-                    ContractRoom occupant = FindOccupant(conn, tx, roomId, contractId);
-                    if (occupant != null)
-                    {
-                        throw new BusinessException(string.Format(
-                            "房号「{0}-{1}」已被企业「{2}」的合同（{3} ~ {4}）占用，不能重复分配给本合同。\r\n请先在对方合同中调整房号，或取消勾选该房号。",
-                            occupant.FloorName, occupant.RoomName, occupant.EnterpriseName,
-                            occupant.StartDate.ToString("yyyy-MM-dd"), occupant.EndDate.ToString("yyyy-MM-dd")));
-                    }
-
-                    using (var cmd = conn.CreateCommand())
-                    {
-                        cmd.Transaction = tx;
-                        cmd.CommandText = @"INSERT INTO ContractRoom(ContractId, RoomId, IsCurrent, CreatedAt)
-                                            VALUES(@cid, @rid, 1, @created)";
-                        cmd.Param("@cid", contractId).Param("@rid", roomId).Param("@created", DateHelper.NowStamp());
-                        cmd.ExecuteNonQuery();
-                    }
-                }
-
+                ReplaceForContract(contractId, roomIds, conn, tx);
                 tx.Commit();
             }
             Logger.Info("合同 Id=" + contractId + " 房号分配更新为 " + roomIds.Count + " 间");
+        }
+
+        /// <summary>在调用方事务内重新分配房号（不提交；失败时抛出异常由调用方回滚）。</summary>
+        public void ReplaceForContract(long contractId, IList<long> roomIds, SQLiteConnection conn, SQLiteTransaction tx)
+        {
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.Transaction = tx;
+                cmd.CommandText = "UPDATE ContractRoom SET IsCurrent=0 WHERE ContractId=@cid AND IsCurrent=1";
+                cmd.Param("@cid", contractId);
+                cmd.ExecuteNonQuery();
+            }
+
+            var seen = new HashSet<long>();
+            foreach (long roomId in roomIds)
+            {
+                if (!seen.Add(roomId)) continue;
+
+                ContractRoom occupant = FindOccupant(conn, tx, roomId, contractId);
+                if (occupant != null)
+                {
+                    throw new BusinessException(string.Format(
+                        "房号「{0}-{1}」已被企业「{2}」的合同（{3} ~ {4}）占用，不能重复分配给本合同。\r\n请先在对方合同中调整房号，或取消勾选该房号。",
+                        occupant.FloorName, occupant.RoomName, occupant.EnterpriseName,
+                        occupant.StartDate.ToString("yyyy-MM-dd"), occupant.EndDate.ToString("yyyy-MM-dd")));
+                }
+
+                using (var cmd = conn.CreateCommand())
+                {
+                    cmd.Transaction = tx;
+                    cmd.CommandText = @"INSERT INTO ContractRoom(ContractId, RoomId, IsCurrent, CreatedAt)
+                                        VALUES(@cid, @rid, 1, @created)";
+                    cmd.Param("@cid", contractId).Param("@rid", roomId).Param("@created", DateHelper.NowStamp());
+                    cmd.ExecuteNonQuery();
+                }
+            }
         }
 
         private static ContractRoom FindOccupant(SQLiteConnection conn, SQLiteTransaction tx, long roomId, long excludeContractId)

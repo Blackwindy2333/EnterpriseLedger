@@ -116,17 +116,42 @@ namespace EnterpriseLedger.Services
                 }
             }
 
+            // 合同主表与房号关联必须在同一个事务里提交：任何一步失败都完整回滚，
+            // 不会留下「合同已改、房号还是旧的」这类半成品数据。
+            bool isNew = c.Id == 0;
             long id;
-            if (c.Id == 0)
+            using (var conn = _db.Open())
             {
-                id = _repo.Insert(c);
+                using (var tx = conn.BeginTransaction())
+                {
+                    try
+                    {
+                        if (isNew)
+                        {
+                            id = _repo.Insert(c, conn, tx);
+                        }
+                        else
+                        {
+                            _repo.Update(c, conn, tx);
+                            id = c.Id;
+                        }
+                        _roomLinks.ReplaceForContract(id, roomIds, conn, tx);
+                        tx.Commit();
+                    }
+                    catch
+                    {
+                        try { tx.Rollback(); } catch { }
+                        if (isNew) c.Id = 0; // 回滚后新合同不存在，调用方重试时仍按新增处理
+                        throw;
+                    }
+                }
             }
+
+            if (isNew)
+                Logger.Info("新增合同：Id=" + id + " 企业Id=" + c.EnterpriseId + " 编号=" + c.ContractNo + " " + c.StartDate.ToString("yyyy-MM-dd") + "~" + c.EndDate.ToString("yyyy-MM-dd"));
             else
-            {
-                _repo.Update(c);
-                id = c.Id;
-            }
-            _roomLinks.ReplaceForContract(id, roomIds);
+                Logger.Info("修改合同：Id=" + id);
+            Logger.Info("合同 Id=" + id + " 房号分配更新为 " + (roomIds == null ? 0 : roomIds.Count) + " 间");
             return id;
         }
 

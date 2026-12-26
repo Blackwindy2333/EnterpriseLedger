@@ -46,8 +46,7 @@ namespace EnterpriseLedger.Services
         {
             RentSegment seg = _segments.GetById(segmentId);
             if (seg == null) throw new BusinessException("所属租金段不存在，请刷新后重试。");
-            ValidateAmount(amount);
-            amount = MoneyHelper.Round2(amount);
+            amount = NormalizeAmount(amount);
             decimal over = ComputeOverpay(seg, amount, 0);
             if (over > 0m && !allowOverpay)
                 throw new BusinessException("本次收款后实收合计将超过应收金额，超出 " + MoneyHelper.DisplayPlain(over) + " 元。请确认后再保存。");
@@ -68,8 +67,7 @@ namespace EnterpriseLedger.Services
             if (p == null) throw new BusinessException("收款记录不能为空。");
             Payment old = _repo.GetById(p.Id);
             if (old == null) throw new BusinessException("该收款记录已不存在，可能已被删除。");
-            ValidateAmount(p.Amount);
-            p.Amount = MoneyHelper.Round2(p.Amount);
+            p.Amount = NormalizeAmount(p.Amount);
             p.PayDate = p.PayDate.Date;
             p.Remark = string.IsNullOrWhiteSpace(p.Remark) ? null : p.Remark.Trim();
             if (p.Remark != null && p.Remark.Length > 200) throw new BusinessException("备注不能超过 200 个字符。");
@@ -102,10 +100,18 @@ namespace EnterpriseLedger.Services
             return over > Tolerance ? MoneyHelper.Round2(over) : 0m;
         }
 
-        private static void ValidateAmount(decimal amount)
+        /// <summary>
+        /// 金额先四舍五入到分，再校验是否仍大于 0：
+        /// 0.004 这类小于半分的输入舍入后会变成 0.00，必须拒绝而不是写入一笔 0 元收款。
+        /// </summary>
+        private static decimal NormalizeAmount(decimal amount)
         {
-            if (amount <= 0m) throw new BusinessException("收款金额必须大于 0。");
             if (amount > 1000000000000m) throw new BusinessException("收款金额过大，请检查输入。");
+            if (amount <= 0m) throw new BusinessException("收款金额必须大于 0。");
+            decimal rounded = MoneyHelper.Round2(amount);
+            if (rounded <= 0m) throw new BusinessException("收款金额精确到分后必须大于 0（至少 0.01 元）。");
+            if (rounded > 1000000000000m) throw new BusinessException("收款金额过大，请检查输入。");
+            return rounded;
         }
     }
 }

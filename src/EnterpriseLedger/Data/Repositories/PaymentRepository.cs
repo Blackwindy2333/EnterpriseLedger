@@ -85,13 +85,16 @@ namespace EnterpriseLedger.Data.Repositories
         /// <summary>某自然年内的全部收款流水（按收款日期归属年份）。</summary>
         public List<Payment> GetByYear(int year)
         {
-            string prefix = year.ToString("0000", System.Globalization.CultureInfo.InvariantCulture) + "-%";
+            // 用半开区间 [year-01-01, nextYear-01-01) 精确限定自然年；
+            // 不用 LIKE '2025-%'，避免通配符与前缀匹配带来的歧义，也能走 PayDate 上的索引。
+            string start = year.ToString("0000", System.Globalization.CultureInfo.InvariantCulture) + "-01-01";
+            string end = (year + 1).ToString("0000", System.Globalization.CultureInfo.InvariantCulture) + "-01-01";
             var list = new List<Payment>();
             using (var conn = _db.Open())
             using (var cmd = conn.CreateCommand())
             {
-                cmd.CommandText = SelectSql + " WHERE p.PayDate LIKE @prefix ORDER BY p.PayDate, p.Id";
-                cmd.Param("@prefix", prefix);
+                cmd.CommandText = SelectSql + " WHERE p.PayDate >= @start AND p.PayDate < @end ORDER BY p.PayDate, p.Id";
+                cmd.Param("@start", start).Param("@end", end);
                 using (var rd = cmd.ExecuteReader())
                 {
                     while (rd.Read()) list.Add(Map(rd));
