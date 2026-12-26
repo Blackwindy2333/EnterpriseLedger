@@ -518,6 +518,15 @@ namespace EnterpriseLedger.UI
                     _txtAmount.SelectAll();
                     return;
                 }
+                decimal roundedAmount = decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
+                if (roundedAmount <= 0m)
+                {
+                    // 0.004 这类小于半分的金额舍入后为 0.00，不能当成一笔有效收款保存
+                    Msg.Warn(this, "收款金额精确到分后必须大于 0（至少 0.01 元）。");
+                    _txtAmount.Focus();
+                    _txtAmount.SelectAll();
+                    return;
+                }
                 string remark = (_txtRemark.Text ?? "").Trim();
                 if (remark.Length > 200)
                 {
@@ -530,7 +539,7 @@ namespace EnterpriseLedger.UI
                     Id = _original == null ? 0 : _original.Id,
                     SegmentId = _segment.Id,
                     PayDate = _dtpDate.Value.Date,
-                    Amount = decimal.Round(amount, 2, MidpointRounding.AwayFromZero),
+                    Amount = roundedAmount,
                     Remark = remark
                 };
                 if (_onSave != null && _onSave(p))

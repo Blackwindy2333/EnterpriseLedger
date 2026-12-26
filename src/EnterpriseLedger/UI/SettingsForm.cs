@@ -12,6 +12,7 @@ namespace EnterpriseLedger.UI
         private NumericUpDown _numBackup, _numLogMB, _numAdvance;
         private Label _lblBackupTip, _lblLogTip, _lblAdvanceTip, _lblStatus;
         private Button _btnSave, _btnCancel, _btnRestoreDefault;
+        private bool _loadFailed;
 
         public SettingsForm()
         {
@@ -188,6 +189,11 @@ namespace EnterpriseLedger.UI
             }
             catch (Exception ex)
             {
+                // 加载失败时禁用保存/恢复默认值，避免把控件初始值（1 份、1 MB、0 天）当成用户选择写回数据库覆盖原设置。
+                _loadFailed = true;
+                _btnSave.Enabled = false;
+                _btnRestoreDefault.Enabled = false;
+                _lblStatus.Text = "设置加载失败，当前不能保存；请关闭后重试。";
                 Logger.Error(ex, "加载系统设置失败");
                 Msg.Error(this, "加载系统设置失败：" + ex.Message);
             }
@@ -202,6 +208,11 @@ namespace EnterpriseLedger.UI
 
         private void OnSaveClick(object sender, EventArgs e)
         {
+            if (_loadFailed)
+            {
+                Msg.Warn(this, "系统设置未能成功加载，本次不能保存，以免用默认值覆盖原有设置。请关闭窗口后重试。");
+                return;
+            }
             var s = new AppSettings
             {
                 MaxAutoBackupCount = (int)_numBackup.Value,

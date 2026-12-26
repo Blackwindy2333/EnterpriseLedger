@@ -16,10 +16,11 @@ namespace EnterpriseLedger.UI
     public class ContractEditForm : Form
     {
         private readonly long _enterpriseId;
-        private readonly long _contractId;
+        private long _contractId;
         private Enterprise _enterprise;
         private Contract _existing;
         private bool _notFound;
+        private bool _roomsLoadFailed;
 
         private TextBox _txtNo, _txtDeposit, _txtPrice, _txtRemark;
         private DateTimePicker _dtpStart, _dtpEnd;
@@ -73,6 +74,11 @@ namespace EnterpriseLedger.UI
             info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
             info.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+            // 一次性定义 5 行（标题 / 两行字段 / 单价行 / 备注行）；若先添加控件再追加 RowStyles，
+            // TableLayoutPanel 会为越界行自动补默认样式，导致样式条目多于实际行、行高错位。
+            info.RowCount = 5;
+            for (int i = 0; i < 4; i++) info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 70F));
 
             _lblTitle = new Label();
             _lblTitle.AutoSize = false;
@@ -117,18 +123,8 @@ namespace EnterpriseLedger.UI
             lPriceHint.Margin = new Padding(0, 4, 0, 4);
             info.Controls.Add(lPriceHint, 2, 3);
             info.SetColumnSpan(lPriceHint, 2);
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-
             var lRemark = Caption("备注");
             lRemark.Margin = new Padding(0, 8, 10, 0);
-            info.RowCount = 5;
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
-            info.RowStyles.Add(new RowStyle(SizeType.Absolute, 70F));
             info.Controls.Add(lRemark, 0, 4);
             _txtRemark.Dock = DockStyle.Fill;
             _txtRemark.Margin = new Padding(0, 4, 0, 4);
@@ -312,11 +308,14 @@ namespace EnterpriseLedger.UI
             // 房号清单
             _gridRooms.Rows.Clear();
             List<Room> rooms;
+            _roomsLoadFailed = false;
             try { rooms = AppServices.Rooms.GetAll(); }
             catch (Exception ex)
             {
                 Logger.Error(ex, "加载房号清单失败");
-                Msg.Error(this, "加载房号清单失败：" + ex.Message);
+                _roomsLoadFailed = true;
+                Msg.Error(this, "加载房号清单失败：" + ex.Message + "\r\n\r\n为避免误清空合同已关联的房号，在房号清单成功加载前不能保存本合同。请关闭后重试。");
+                _btnSave.Enabled = false;
                 rooms = new List<Room>();
             }
             foreach (var r in rooms)
@@ -358,6 +357,11 @@ namespace EnterpriseLedger.UI
         {
             if (_notFound) { Close(); return; }
             if (_enterprise == null) { Msg.Warn(this, "所属企业已不存在，请关闭后刷新重试。"); return; }
+            if (_roomsLoadFailed)
+            {
+                Msg.Warn(this, "房号清单未能加载，无法确认房号关联；为避免误清空已有关联房号，本次不能保存。请关闭本窗口后重试。");
+                return;
+            }
             if (_gridRooms.IsCurrentCellInEditMode)
             {
                 try { _gridRooms.EndEdit(); } catch { }
@@ -421,6 +425,11 @@ namespace EnterpriseLedger.UI
             {
                 long id = AppServices.Contracts.Save(c, roomIds);
                 SavedId = id;
+                // 新增成功后记住已生成的合同 Id：即使后续步骤（如关闭窗口）出错后用户再次点击保存，也不会重复插入第二份合同。
+                _contractId = id;
+                c.Id = id;
+                _existingRoomIds.Clear();
+                foreach (var rid in roomIds) _existingRoomIds.Add(rid);
                 SavedContractNo = string.IsNullOrWhiteSpace(c.ContractNo) ? "" : c.ContractNo.Trim();
                 Logger.Info((_contractId == 0 ? "新增" : "编辑") + "合同：企业=" + _enterprise.Name + "，合同Id=" + id + "，期限 " + c.StartDate.ToString("yyyy-MM-dd") + " ~ " + c.EndDate.ToString("yyyy-MM-dd") + "，房号 " + roomIds.Count + " 个");
                 DialogResult = DialogResult.OK;

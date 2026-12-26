@@ -54,6 +54,9 @@ namespace EnterpriseLedger.UI
         private long? _pendingJumpEnterpriseId;
         private bool _reminderShownOnce;
         private bool _enterpriseChangeScheduled;
+        // 最近一次成功刷新时生效的搜索/筛选条件（保存失败时用于把控件恢复成与列表一致的状态）
+        private string _appliedKeyword = "";
+        private int _appliedFilterIndex;
 
         public MainForm()
         {
@@ -104,7 +107,7 @@ namespace EnterpriseLedger.UI
 
             var miFile = new ToolStripMenuItem("文件(&F)");
             miFile.DropDownItems.Add(MenuItem("提醒中心(&R)...", OnReminderClick));
-            miFile.DropDownItems.Add(MenuItem("刷新全部数据(&R)", OnRefreshClick));
+        miFile.DropDownItems.Add(MenuItem("刷新全部数据(&U)", OnRefreshClick));
             miFile.DropDownItems.Add(new ToolStripSeparator());
             miFile.DropDownItems.Add(MenuItem("退出(&X)", delegate { Close(); }));
 
@@ -121,7 +124,9 @@ namespace EnterpriseLedger.UI
             miSummary.DropDownItems.Add(MenuItem("费用汇总 / 年度收租(&S)...", delegate { OnSummaryClick(); }));
 
             var miExport = new ToolStripMenuItem("导出(&X)");
-            _miExportThisYear = MenuItem("导出今年 Excel 台账(&E)...", delegate { OnExportClick(DateTime.Today.Year); });
+        _miExportThisYear = MenuItem("导出今年 Excel 台账(&E)...", delegate { OnExportClick(DateTime.Today.Year); });
+        // 菜单文字在每次展开时按“当前年份”刷新，避免程序跨年长驻时文字与实际导出年份不一致
+        miExport.DropDownOpening += delegate { _miExportThisYear.Text = "导出 " + DateTime.Today.Year + " 年 Excel 台账(&E)..."; };
             miExport.DropDownItems.Add(_miExportThisYear);
 
             var miBackup = new ToolStripMenuItem("备份(&K)");
@@ -724,6 +729,12 @@ namespace EnterpriseLedger.UI
 
         private void ReloadAll(long? keepEnterpriseId, long? keepContractId, long? keepSegmentId)
         {
+            // 特别需求有未保存内容时先尝试保存；保存失败就中止本次刷新，
+            // 否则下面的 BindEnterpriseDetails → SetNeedsText 会把用户的编辑静默覆盖成库中旧值。
+            if (!_loading && _boundEnterpriseId != 0 && _needsDirty)
+            {
+                if (!SaveNeedsIfChanged()) return;
+            }
             long entId = keepEnterpriseId ?? GetSelectedEnterpriseId();
             long conId = keepContractId ?? 0;
             long segId = keepSegmentId ?? 0;
@@ -756,6 +767,8 @@ namespace EnterpriseLedger.UI
             var e = GetSelectedEnterprise();
             BindEnterpriseDetails(e, conId);
             _loading = old;
+            _appliedKeyword = _txtSearch.Text ?? "";
+            _appliedFilterIndex = _cboFilter.SelectedIndex < 0 ? 0 : _cboFilter.SelectedIndex;
 
             Validate();
             LoadSegmentsForSelectedContract(segId);
@@ -888,7 +901,7 @@ namespace EnterpriseLedger.UI
                     if (cs.IsExpired) Theme.ColorRow(row, Theme.DangerBack, Theme.Danger);
                     else if (cs.IsExpiring) Theme.ColorRow(row, Theme.WarningBack, Theme.Warning);
                     else Theme.ApplyAlternate(_gridContracts, row, i);
-                    row.Cells[4].ToolTipText = c.UnitPrice.HasValue ? "单价（元/㎡/月）：" + MoneyHelper.DisplayRate(c.UnitPrice.Value) : "未填写单价";
+                    row.Cells[4].ToolTipText = c.UnitPrice.HasValue ? "单价（元/㎡/天）：" + MoneyHelper.DisplayRate(c.UnitPrice.Value) : "未填写单价";
                     row.Cells[5].ToolTipText = c.RoomNames ?? "";
                     row.Cells[6].ToolTipText = cs.StatusText + (c.EnterpriseContractCount > 1 ? "；该企业共 " + c.EnterpriseContractCount + " 份合同（各自独立）" : "");
                     i++;
@@ -946,8 +959,23 @@ namespace EnterpriseLedger.UI
             // 搜索 / 筛选会重建左侧企业列表：统一走 ReloadAll，
             // 在 _loading 保护下完成清空 → 填充 → 重选 → 重新绑定右侧详情，
             // 避免在 DataGridView 自身的行集合变更过程中被重入。
-            if (!SaveNeedsIfChanged()) return;
-            ReloadAll(GetSelectedEnterpriseId(), 0, 0);
+            if (!SaveNeedsIfChanged())
+            {
+                // 保存失败：把搜索框/筛选下拉恢复到与列表一致的旧条件，避免“控件显示新条件、列表还是旧数据”
+                bool old = _loading;
+                _loading = true;
+                try
+                {
+                    _txtSearch.Text = _appliedKeyword;
+                    _cboFilter.SelectedIndex = _appliedFilterIndex;
+                }
+                finally { _loading = old; }
+                return;
+            }
+            // 搜索/筛选只改变左侧企业列表：保留当前企业下已选中的合同与租金段，不要把选中重置到第一项
+            var curContract = GetSelectedContract();
+            var curSegment = GetSelectedSegment();
+            ReloadAll(GetSelectedEnterpriseId(), curContract == null ? 0 : curContract.Id, curSegment == null ? 0 : curSegment.Id);
         }
 
         private void OnEnterpriseSelectionChanged(object sender, EventArgs e)
@@ -1154,6 +1182,8 @@ namespace EnterpriseLedger.UI
         {
             try
             {
+                // 快捷键（Ctrl+N）不会先触发特别需求输入框的 Leave，必须在此显式保存上一家企业的未保存编辑
+                if (!SaveNeedsIfChanged()) return;
                 using (var f = new EnterpriseEditForm(0))
                 {
                     if (f.ShowDialog(this) != DialogResult.OK) return;
@@ -1245,7 +1275,9 @@ namespace EnterpriseLedger.UI
                 {
                     if (f.ShowDialog(this) != DialogResult.OK) return;
                     Logger.Info("编辑合同：Id=" + c.Id + "，编号=" + (f.SavedContractNo ?? ""));
-                    ReloadAll(ent.Id, c.Id, 0);
+                    // 合同未变时保留原来选中的租金段，避免编辑保存后操作对象悄悄跳回第一条
+                    var curSeg = GetSelectedSegment();
+                    ReloadAll(ent.Id, c.Id, curSeg == null ? 0 : curSeg.Id);
                 }
             }
             catch (Exception ex) { HandleUiError(ex, "编辑合同"); }
@@ -1414,9 +1446,10 @@ namespace EnterpriseLedger.UI
 
         private void SelectVisits(long id)
         {
+            bool old = _loading;
             _loading = true;
             try { SelectRow(_gridVisits, id); }
-            finally { _loading = false; }
+            finally { _loading = old; }
         }
 
         // ==================================================================

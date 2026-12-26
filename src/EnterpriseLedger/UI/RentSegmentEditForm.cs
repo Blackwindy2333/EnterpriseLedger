@@ -62,6 +62,13 @@ namespace EnterpriseLedger.UI
             card.Padding = new Padding(14, 10, 14, 10);
             card.Margin = new Padding(0, 0, 0, 8);
             card.ColumnCount = 2;
+            // 先一次性声明 7 行及各自行高（标题 / 4 个字段 / 提示 / 备注），再往表里放控件；
+            // 原实现每添加一行就追加一次 RowStyle，而 TableLayoutPanel 在越界添加控件时已自动补过默认行样式，行高因此错位。
+            card.RowCount = 7;
+            card.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
+            for (int i = 0; i < 4; i++) card.RowStyles.Add(new RowStyle(SizeType.Absolute, 36F));
+            card.RowStyles.Add(new RowStyle(SizeType.Absolute, 34F));
+            card.RowStyles.Add(new RowStyle(SizeType.Absolute, 64F));
             card.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 
@@ -102,7 +109,7 @@ namespace EnterpriseLedger.UI
             _lblHint.Margin = new Padding(0, 2, 0, 2);
             card.Controls.Add(_lblHint, 1, 5);
 
-            AddRow(card, 6, "备注", _txtRemark, 64);
+            AddRow(card, 6, "备注", _txtRemark);
 
             var paidPanel = new Panel();
             paidPanel.Dock = DockStyle.Fill;
@@ -140,7 +147,7 @@ namespace EnterpriseLedger.UI
             Load += delegate { LoadData(); };
         }
 
-        private static void AddRow(TableLayoutPanel card, int row, string caption, Control editor, int height = 36)
+        private static void AddRow(TableLayoutPanel card, int row, string caption, Control editor)
         {
             var l = new Label();
             l.Text = caption;
@@ -152,7 +159,6 @@ namespace EnterpriseLedger.UI
             editor.Dock = DockStyle.Fill;
             editor.Margin = new Padding(0, 4, 0, 4);
             card.Controls.Add(editor, 1, row);
-            card.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         }
 
         private void LoadData()

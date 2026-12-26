@@ -14,6 +14,7 @@ namespace EnterpriseLedger.UI
         private readonly ReminderBundle _bundle;
         private readonly Action<long> _onJump;
         private BufferedDataGridView _gridAlert, _gridNormal;
+        private BufferedDataGridView _lastGrid; // 最近获得焦点 / 被操作的提醒表（用于“查看所选企业”按钮）
         private Label _lblSummary, _lblAlertEmpty, _lblNormalEmpty;
         private Button _btnJump, _btnClose;
 
@@ -70,7 +71,8 @@ namespace EnterpriseLedger.UI
             _lblAlertEmpty = MakeEmptyLabel("暂无红色预警，当前没有逾期未交的租金或已过期未处理的合同。");
             gbAlert.Controls.Add(_gridAlert);
             gbAlert.Controls.Add(_lblAlertEmpty);
-            _gridAlert.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { if (e.RowIndex >= 0) JumpSelected(); };
+            _gridAlert.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { JumpRow(_gridAlert, e.RowIndex); };
+            _gridAlert.Enter += delegate { _lastGrid = _gridAlert; };
             root.Controls.Add(gbAlert, 0, 1);
 
             // 普通提醒
@@ -81,7 +83,8 @@ namespace EnterpriseLedger.UI
             _lblNormalEmpty = MakeEmptyLabel("暂无需要提醒的事项。");
             gbNormal.Controls.Add(_gridNormal);
             gbNormal.Controls.Add(_lblNormalEmpty);
-            _gridNormal.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { if (e.RowIndex >= 0) JumpSelected(); };
+            _gridNormal.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e) { JumpRow(_gridNormal, e.RowIndex); };
+            _gridNormal.Enter += delegate { _lastGrid = _gridNormal; };
             root.Controls.Add(gbNormal, 0, 2);
 
             // 底部按钮
@@ -191,6 +194,7 @@ namespace EnterpriseLedger.UI
             _btnJump.Enabled = any;
             if (alerts.Count > 0) _gridAlert.CurrentCell = _gridAlert.Rows[0].Cells[0];
             else if (normals.Count > 0) _gridNormal.CurrentCell = _gridNormal.Rows[0].Cells[0];
+            _lastGrid = alerts.Count > 0 ? _gridAlert : (normals.Count > 0 ? _gridNormal : null);
         }
 
         private static int GetAdvanceDaysSafe()
@@ -226,13 +230,28 @@ namespace EnterpriseLedger.UI
         private void JumpSelected()
         {
             ReminderItem item = null;
-            if (_gridAlert.Visible && _gridAlert.CurrentRow != null) item = _gridAlert.CurrentRow.Tag as ReminderItem;
+            // 以用户最近操作（获得焦点）的那张表为准；不能因为红色预警表“可见”就永远取它的第一行。
+            if (_lastGrid != null && _lastGrid.Visible && _lastGrid.CurrentRow != null) item = _lastGrid.CurrentRow.Tag as ReminderItem;
+            if (item == null && _gridAlert.Visible && _gridAlert.CurrentRow != null) item = _gridAlert.CurrentRow.Tag as ReminderItem;
             if (item == null && _gridNormal.Visible && _gridNormal.CurrentRow != null) item = _gridNormal.CurrentRow.Tag as ReminderItem;
             if (item == null)
             {
                 Msg.Info(this, "请先选择一条提醒记录。");
                 return;
             }
+            JumpItem(item);
+        }
+
+        private void JumpRow(BufferedDataGridView grid, int rowIndex)
+        {
+            if (rowIndex < 0 || rowIndex >= grid.Rows.Count) return;
+            var item = grid.Rows[rowIndex].Tag as ReminderItem;
+            if (item == null) return;
+            JumpItem(item);
+        }
+
+        private void JumpItem(ReminderItem item)
+        {
             SelectedEnterpriseId = item.EnterpriseId;
             DialogResult = DialogResult.OK;
             Close();

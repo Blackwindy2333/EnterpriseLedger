@@ -271,7 +271,15 @@ namespace EnterpriseLedger.UI
 
         private void AddRoom()
         {
-            if (_floors.Count == 0 || AppServices.Floors.GetAll().Count == 0)
+            bool hasFloor;
+            try { hasFloor = AppServices.Floors.GetAll().Count > 0; }
+            catch (Exception ex)
+            {
+                Logger.Error(ex, "加载楼层失败");
+                Msg.Error(this, "加载楼层失败：" + ex.Message);
+                return;
+            }
+            if (_floors.Count == 0 || !hasFloor)
             {
                 Msg.Warn(this, "目前还没有任何楼层，请先在「楼层管理」中新增楼层，再添加房号。");
                 return;
@@ -281,8 +289,16 @@ namespace EnterpriseLedger.UI
             {
                 if (f.ShowDialog(this) == DialogResult.OK)
                 {
-                    _floors = AppServices.Floors.GetAll();
-                    LoadFloorsAndRooms(f.SavedId, f.SavedFloorId);
+                    try
+                    {
+                        _floors = AppServices.Floors.GetAll();
+                        LoadFloorsAndRooms(f.SavedId, f.SavedFloorId);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "保存房号后刷新列表失败");
+                        Msg.Error(this, "房号已保存，但刷新列表失败：" + ex.Message + "\r\n请关闭窗口后重新打开查看。");
+                    }
                 }
             }
         }
@@ -304,8 +320,16 @@ namespace EnterpriseLedger.UI
             {
                 if (f.ShowDialog(this) == DialogResult.OK)
                 {
-                    _floors = AppServices.Floors.GetAll();
-                    LoadFloorsAndRooms(f.SavedId, f.SavedFloorId);
+                    try
+                    {
+                        _floors = AppServices.Floors.GetAll();
+                        LoadFloorsAndRooms(f.SavedId, f.SavedFloorId);
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Error(ex, "保存房号后刷新列表失败");
+                        Msg.Error(this, "房号已保存，但刷新列表失败：" + ex.Message + "\r\n请关闭窗口后重新打开查看。");
+                    }
                 }
             }
         }
@@ -359,6 +383,7 @@ namespace EnterpriseLedger.UI
             private TextBox _txtName, _txtRemark;
             private Label _txtOccupied;
             private Button _btnSave, _btnCancel;
+            private bool _loadFailed;
 
             public long SavedId { get; private set; }
             public long SavedFloorId { get; private set; }
@@ -481,8 +506,10 @@ namespace EnterpriseLedger.UI
                 try { _floors = AppServices.Floors.GetAll(); }
                 catch (Exception ex)
                 {
+                    _loadFailed = true;
                     Logger.Error(ex, "加载楼层失败");
                     _floors = new List<Floor>();
+                    Msg.Error(this, "加载楼层失败：" + ex.Message + "\r\n当前离线或数据库不可用，为避免把房号归到错误楼层，本窗口不能保存。");
                 }
                 _floors.RemoveAll(delegate(Floor f) { return f == null; });
                 _cboFloor.Items.Clear();
@@ -501,7 +528,12 @@ namespace EnterpriseLedger.UI
                     _txtName.Text = "";
                     _txtRemark.Text = "";
                 }
-                if (_floors.Count == 0)
+                if (_loadFailed)
+                {
+                    _btnSave.Enabled = false;
+                    _txtOccupied.Text = "加载楼层失败，无法保存房号。请关闭本窗口后重试。";
+                }
+                else if (_floors.Count == 0)
                 {
                     _btnSave.Enabled = false;
                     _txtOccupied.Text = "目前没有任何楼层，无法保存房号。请关闭本窗口，先在「楼层管理」中新增楼层。";
@@ -520,6 +552,11 @@ namespace EnterpriseLedger.UI
 
             private void OnSaveClick(object sender, EventArgs e)
             {
+                if (_loadFailed)
+                {
+                    Msg.Warn(this, "楼层清单加载失败，无法保存房号，请关闭窗口后重试。");
+                    return;
+                }
                 string name = (_txtName.Text ?? "").Trim();
                 if (_cboFloor.SelectedItem == null) { Msg.Warn(this, "请选择所属楼层。"); return; }
                 long floorId = ((FloorOption)_cboFloor.SelectedItem).Id;

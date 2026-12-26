@@ -60,7 +60,8 @@ namespace EnterpriseLedger.UI
             fields.RowCount = 7;
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            float[] heights = new float[] { 36F, 36F, 36F, 36F, 36F, 36F, 110F };
+            // 第 6 行是「备注」多行输入框（高 110），第 7 行才是底部提示文字；此前把 110 错配给了提示行、备注只剩 36。
+            float[] heights = new float[] { 36F, 36F, 36F, 36F, 36F, 110F, 36F };
             for (int i = 0; i < heights.Length; i++) fields.RowStyles.Add(new RowStyle(SizeType.Absolute, heights[i]));
 
             _txtName = Theme.MakeTextBox(300);

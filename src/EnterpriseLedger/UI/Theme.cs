@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -58,6 +59,16 @@ namespace EnterpriseLedger.UI
             form.ForeColor = TextMain;
             // 窗体的构造函数里此时还没添加任何控件；等控件树搭建完成、首次显示前的 Load 事件里再做一次性缩放。
             form.Load += OnFormLoadScale;
+            // 窗体显示后再校正一次位置/大小（缩放后可能超出工作区，尤其是高 DPI 小屏上的固定对话框）。
+            form.Shown += OnFormShownFit;
+        }
+
+        private static void OnFormShownFit(object sender, EventArgs e)
+        {
+            var form = sender as Form;
+            if (form == null) return;
+            form.Shown -= OnFormShownFit;
+            FitFormToScreen(form);
         }
 
         private static void OnFormLoadScale(object sender, EventArgs e)
@@ -65,7 +76,47 @@ namespace EnterpriseLedger.UI
             var form = sender as Form;
             if (form == null) return;
             form.Load -= OnFormLoadScale;
+            // 运行期跨显示器 DPI 变化（PerMonitorV2）：WinForms 自会缩放边界/字体，但 SplitContainer 分隔参数与
+            // DataGridView 行高/表头高不在其缩放范围内，需要按相对比例补缩放。
+            form.DpiChanged += OnFormDpiChanged;
             ScaleFormForDpi(form);
+        }
+
+        /// <summary>SplitContainer 与 DataGridView 中不参与 WinForms 自动缩放的设计尺寸。</summary>
+        private sealed class DpiMetrics
+        {
+            public SplitContainer Split;
+            public int SplitterDistance, Panel1MinSize, Panel2MinSize;
+            public DataGridView Grid;
+            public int ColumnHeadersHeight, RowHeight;
+            public bool FixedHeader;
+        }
+
+        private static void CollectDpiMetrics(Control root, List<DpiMetrics> list)
+        {
+            var sc = root as SplitContainer;
+            if (sc != null)
+            {
+                list.Add(new DpiMetrics
+                {
+                    Split = sc,
+                    SplitterDistance = sc.SplitterDistance,
+                    Panel1MinSize = sc.Panel1MinSize,
+                    Panel2MinSize = sc.Panel2MinSize
+                });
+            }
+            var g = root as DataGridView;
+            if (g != null)
+            {
+                list.Add(new DpiMetrics
+                {
+                    Grid = g,
+                    ColumnHeadersHeight = g.ColumnHeadersHeight,
+                    RowHeight = g.RowTemplate.Height,
+                    FixedHeader = g.ColumnHeadersHeightSizeMode != DataGridViewColumnHeadersHeightSizeMode.AutoSize
+                });
+            }
+            foreach (Control child in root.Controls) CollectDpiMetrics(child, list);
         }
 
         /// <summary>
@@ -82,7 +133,143 @@ namespace EnterpriseLedger.UI
             SizeF current = form.CurrentAutoScaleDimensions;
             if (current.Width <= 0f || current.Height <= 0f) return;
             var baseline = new SizeF(current.Width * 96f / dpi, current.Height * 96f / dpi);
+            // 先记录设计基准尺寸：WinForms 的自动缩放不覆盖 SplitterDistance / 面板最小尺寸 / 表格行高与表头高
+            var metrics = new List<DpiMetrics>();
+            CollectDpiMetrics(form, metrics);
+            double factor = dpi / 96.0;
             form.AutoScaleDimensions = baseline;
+            ApplyDpiMetrics(metrics, factor);
+            form.PerformLayout();
+        }
+
+        private static void ApplyDpiMetrics(List<DpiMetrics> metrics, double factor)
+        {
+            foreach (var m in metrics)
+            {
+                try
+                {
+                    if (m.Split != null)
+                    {
+                        var sc = m.Split;
+                        int dist = (int)Math.Round(m.SplitterDistance * factor);
+                        int min1 = (int)Math.Round(m.Panel1MinSize * factor);
+                        int min2 = (int)Math.Round(m.Panel2MinSize * factor);
+                        int maxDist = sc.Width - min2 - sc.SplitterWidth;
+                        if (maxDist < min1) maxDist = min1;
+                        sc.SplitterDistance = Math.Max(min1, Math.Min(dist, maxDist));
+                        sc.Panel1MinSize = min1;
+                        sc.Panel2MinSize = min2;
+                    }
+                    else if (m.Grid != null)
+                    {
+                        var g = m.Grid;
+                        if (m.FixedHeader)
+                            g.ColumnHeadersHeight = Math.Max(1, (int)Math.Round(m.ColumnHeadersHeight * factor));
+                        int rh = Math.Max(1, (int)Math.Round(m.RowHeight * factor));
+                        g.RowTemplate.Height = rh;
+                        foreach (DataGridViewRow r in g.Rows)
+                        {
+                            if (r.IsNewRow) continue;
+                            r.Height = r.Height == m.RowHeight ? rh : Math.Max(1, (int)Math.Round(r.Height * factor));
+                        }
+                    }
+                }
+                catch
+                {
+                    // 单个控件的尺寸调整失败不应阻断整窗缩放
+                }
+            }
+        }
+
+        private static void OnFormDpiChanged(object sender, DpiChangedEventArgs e)
+        {
+            var form = sender as Form;
+            if (form == null || form.IsDisposed) return;
+            if (e.DeviceDpiOld <= 0 || e.DeviceDpiNew <= 0 || e.DeviceDpiNew == e.DeviceDpiOld) return;
+            double rel = (double)e.DeviceDpiNew / e.DeviceDpiOld;
+            try
+            {
+                // DpiChanged 在 WinForms 自己缩放子控件之前触发；延后到消息循环中，等框架处理完再补缩放。
+                form.BeginInvoke((Action)delegate
+                {
+                    if (form.IsDisposed) return;
+                    ScaleDpiDependentControls(form, rel);
+                    FitFormToScreen(form);
+                });
+            }
+            catch
+            {
+            }
+        }
+
+        private static void ScaleDpiDependentControls(Control root, double factor)
+        {
+            foreach (Control child in root.Controls) ScaleDpiDependentControls(child, factor);
+            try
+            {
+                var sc = root as SplitContainer;
+                if (sc != null)
+                {
+                    int dist = (int)Math.Round(sc.SplitterDistance * factor);
+                    int min1 = (int)Math.Round(sc.Panel1MinSize * factor);
+                    int min2 = (int)Math.Round(sc.Panel2MinSize * factor);
+                    int maxDist = sc.Width - min2 - sc.SplitterWidth;
+                    if (maxDist < min1) maxDist = min1;
+                    sc.SplitterDistance = Math.Max(min1, Math.Min(dist, maxDist));
+                    sc.Panel1MinSize = min1;
+                    sc.Panel2MinSize = min2;
+                }
+                var g = root as DataGridView;
+                if (g != null)
+                {
+                    if (g.ColumnHeadersHeightSizeMode != DataGridViewColumnHeadersHeightSizeMode.AutoSize)
+                        g.ColumnHeadersHeight = Math.Max(1, (int)Math.Round(g.ColumnHeadersHeight * factor));
+                    g.RowTemplate.Height = Math.Max(1, (int)Math.Round(g.RowTemplate.Height * factor));
+                    foreach (DataGridViewRow r in g.Rows)
+                    {
+                        if (!r.IsNewRow) r.Height = Math.Max(1, (int)Math.Round(r.Height * factor));
+                    }
+                }
+            }
+            catch
+            {
+            }
+        }
+
+        /// <summary>
+        /// 缩放后窗体可能超过当前显示器工作区（高 DPI + 小屏）。此时把固定对话框改为可调整大小/最大化，
+        /// 并把窗口收进工作区，避免标题栏或底部按钮落在屏幕外无法操作。
+        /// </summary>
+        private static void FitFormToScreen(Form form)
+        {
+            if (form == null || form.IsDisposed) return;
+            try
+            {
+                Rectangle wa = Screen.FromControl(form).WorkingArea;
+                bool tooWide = form.Width > wa.Width;
+                bool tooTall = form.Height > wa.Height;
+                if (tooWide || tooTall)
+                {
+                    if (form.FormBorderStyle == FormBorderStyle.FixedDialog)
+                    {
+                        form.FormBorderStyle = FormBorderStyle.Sizable;
+                        form.MaximizeBox = true;
+                    }
+                    if (tooWide) form.Width = wa.Width;
+                    if (tooTall) form.Height = wa.Height;
+                }
+                Rectangle b = form.Bounds;
+                int x = b.Left;
+                int y = b.Top;
+                if (b.Width <= wa.Width && b.Left < wa.Left) x = wa.Left;
+                if (b.Width <= wa.Width && b.Right > wa.Right) x = wa.Right - b.Width;
+                if (b.Height <= wa.Height && b.Top < wa.Top) y = wa.Top;
+                if (b.Height <= wa.Height && b.Bottom > wa.Bottom) y = wa.Bottom - b.Height;
+                if (x != b.Left || y != b.Top) form.Location = new Point(x, y);
+            }
+            catch
+            {
+            }
         }
 
         public static void ApplyDialogForm(Form form, string title, int width, int height)
