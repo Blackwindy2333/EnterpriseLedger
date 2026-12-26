@@ -128,7 +128,7 @@ $out = "D:\企业台账"
 | 数据异常，需要回退 | 关闭程序，用资源管理器把 `Backup\` 中相应备份文件（`manual_*` / `auto_*` / `auto_beforeRestore_*`）复制到 `Data\ledger.db` 覆盖（先另存当前 `ledger.db`）。也可在程序内「备份管理 → 恢复」，恢复前程序会自动另存当前库，恢复后按提示重启 |
 | 换了电脑 / 重装系统 | 拷贝整个绿色文件夹（至少 `Data\ledger.db`、`Backup\`）到新机器的可写目录即可，无需安装数据库 |
 | 时间 / 逾期天数不对 | 台账按本机系统日期计算；请确认系统日期时间与时区正确 |
-| 日志越来越多 | 默认日志总量上限 32 MB，启动时自动删除最早的日志；可在「系统设置」调整。归档保留的日志文件名带序号（如 `ledger-20261226.00001.log`）属正常滚动 |
+| 日志越来越多 | 默认日志总量上限 32 MB（范围 1 MB–1024 MB），启动时从最早的日志开始自动删除直到不超限（最新正在写的日志始终保留）；可在「系统设置」调整。归档保留的日志文件名带序号（如 `ledger-20261226.00001.log`）属正常滚动 |
 
 数据位置一览：
 
@@ -169,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 
 构建后目标 `VerifyWin7Compat` 已强制的校验项：`TargetFrameworkVersion == v4.8`、`PlatformTarget` 为 x86 或 x64 且与 `Platform` 一致、`$(Platform)\SQLite.Interop.dll`（x86 为 `x86\SQLite.Interop.dll`，x64 为 `x64\SQLite.Interop.dll`）存在、`NLog.config` 存在、全部运行时 DLL 已复制、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一失败构建直接失败。
 
-`app.manifest` 明确了 Win7 `supportedOS` GUID `{35138b9a-5d96-4fbd-8e2d-a2440225f93a}`，不声明任何 DPI 节点。高 DPI 适配改由 `App.config` 的 `System.Windows.Forms.ApplicationConfigurationSection` → `DpiAwareness=PerMonitorV2` 在运行时设置：Win10 1703+ 使用 PerMonitorV2，Win8.1 使用 PerMonitor，Win7/8 由 WinForms 4.8 回落为系统级 DPI 感知（`SetProcessDPIAware`）。窗体仍为 `AutoScaleMode.Font`、微软雅黑 9pt、96 DPI 设计基准，首次显示前由 `Theme.ScaleFormForDpi` 按 `当前DPI / 96` 等比缩放整窗；Win7 在 100% 缩放下不做任何缩放，行为与旧版一致。**请勿给 `app.manifest` 添加 `dpiAware` 节点**：清单优先级高于 `App.config`，会覆盖运行时 DPI 配置并重新在 Win10 上造成位图拉伸模糊（构建的 `VerifyWin7Compat` 仍会拦截 `dpiAwareness`）。
+`app.manifest` 明确了 Win7 `supportedOS` GUID `{35138b9a-5d96-4fbd-8e2d-a2440225f93a}`，不声明任何 DPI 节点。高 DPI 适配改由 `App.config` 的 `System.Windows.Forms.ApplicationConfigurationSection` → `DpiAwareness=PerMonitorV2` 在运行时设置：Win10 1703+ 使用 PerMonitorV2，Win8.1 使用 PerMonitor，Win7/8 由 WinForms 4.8 回落为系统级 DPI 感知（`SetProcessDPIAware`）。窗体仍为 `AutoScaleMode.Font`、微软雅黑 9pt、96 DPI 设计基准，首次显示前由 `Theme.ScaleFormForDpi` 按 `当前DPI / 96` 等比缩放整窗，随后 `Theme.ApplyDpiMetrics` 补齐 `SplitContainer` 分隔条/面板最小宽与 `DataGridView` 表头高/行高的相对缩放，并在运行期 `DpiChanged` 时按新旧 DPI 比例调整；Win7 在 100% 缩放下不做任何缩放，行为与旧版一致。**请勿给 `app.manifest` 添加 `dpiAware` 节点**：清单优先级高于 `App.config`，会覆盖运行时 DPI 配置并重新在 Win10 上造成位图拉伸模糊（构建的 `VerifyWin7Compat` 仍会拦截 `dpiAwareness`）。
 
 > **可选 x64 构建**：x64 是附加选项，不属于 Win7 推荐交付。命令 `build.cmd -NoPause -Restore -BuildX64`，或 `& $msb "src\EnterpriseLedger\EnterpriseLedger.csproj" /p:Configuration=Release /p:Platform=x64 /t:Rebuild /v:minimal /nologo`，产物在 `src\EnterpriseLedger\bin\x64\Release\`；自检用 `powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -Platform x64`（会校验 PE Machine = 0x8664，其余 30 项与 x86 相同）。交付给 Win7 仍请使用 `bin\x86\Release\` 并在目标机按第四节核对 `64bit进程 = False`。
 
@@ -180,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 **已在开发机完成（Windows 11，进程为 32 位托管进程）：**
 
 - Release | x86 构建成功，`VerifyWin7Compat` 通过；
-- 自动化测试全部通过（38 个单元测试 + 8 个界面冒烟测试，共 46 个，含高 DPI 回归 `DpiScalingTests`）；
+- 自动化测试全部通过（46 个原有测试 + 9 个新增 `ReviewRegressionTests` 代码审查回归，共 55 个；含高 DPI 回归 `DpiScalingTests` 与 8 个界面冒烟测试）；
 - 高 DPI 显示实测（开发机 200% / 192 DPI）：进程 DPI 感知为 PerMonitor，主窗体 2534×1529、提醒中心 2026×1311 物理像素，整窗等比放大、文字清晰、无裁剪；96 DPI 下不做缩放；
 - 将 `bin\x86\Release\` 整目录复制到干净临时目录（无源码、无 NuGet 的独立文件夹）启动：主窗口正常显示、四个运行目录与 `Data\ledger.db` 自动创建、日志含 `64bit进程 = False` 与 `TargetFramework=.NETFramework,Version=v4.8`、无 ERROR；第二次启动生成 `Backup\auto_*.db`；
 - `EnterpriseLedger.exe.config` 含 `System.Memory`、`System.Buffers`、`System.Numerics.Vectors`、`System.Runtime.CompilerServices.Unsafe` 的 `bindingRedirect`；
