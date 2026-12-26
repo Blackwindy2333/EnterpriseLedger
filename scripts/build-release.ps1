@@ -30,6 +30,16 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+# ---- 控制台编码统一为 UTF-8（解决中文 Windows 下 MSBuild 输出乱码）----
+# MSBuild 以 UTF-8 输出，而中文 Windows 控制台默认是 GBK(936)。Windows PowerShell 5.1
+# 通过管道读取原生命令输出时按 [Console]::OutputEncoding 解码，不改就会把中文读成乱码；
+# 同时设置 $OutputEncoding，保证传给子进程（MSBuild、verify-release.ps1）的编码一致。
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+try {
+    [Console]::OutputEncoding = $utf8NoBom
+    $OutputEncoding = $utf8NoBom
+} catch { }
+
 $scriptDir = $PSScriptRoot
 $root = [System.IO.Path]::GetFullPath((Join-Path $scriptDir ".."))
 $projectDir = Join-Path $root "src\EnterpriseLedger"

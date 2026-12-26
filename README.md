@@ -96,6 +96,8 @@ EnterpriseLedger\
 ```
 
 > **换行约定**：`build.cmd`、`scripts\build-release.ps1`、`scripts\verify-release.ps1` 在工作区为 CRLF（PowerShell 脚本另带 UTF-8 BOM，兼容 Windows PowerShell 5.1）；`.gitattributes` 以 `*.cmd text eol=crlf`、`*.bat text eol=crlf`、`*.ps1 text eol=crlf` 锁定，git 仓库内部统一按 LF 存储，任何平台检出到工作区都是可执行的 CRLF 版本。
+>
+> **编码说明**：中文 Windows 控制台默认是 GBK(936)，而 MSBuild 以 UTF-8 输出。`build.cmd` 进入时执行 `chcp 65001`，`build-release.ps1` / `verify-release.ps1` 也显式把 `[Console]::OutputEncoding`、`$OutputEncoding` 设为 UTF-8，因此在默认 GBK 控制台、英文控制台或把输出重定向到文件时，中文提示和 MSBuild 日志都不会乱码。
 
 ### 3.2 手动还原依赖（一键编译已自动完成）
 

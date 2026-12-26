@@ -11,6 +11,10 @@ rem ===========================================================================
 setlocal
 title EnterpriseLedger Build (Release x86)
 
+rem Switch the console to UTF-8 first: MSBuild emits UTF-8, and a GBK (936) console
+rem would otherwise decode its Chinese output as mojibake. Keep this file ASCII-only.
+chcp 65001 >nul
+
 powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\build-release.ps1" %*
 set "EXITCODE=%ERRORLEVEL%"
 exit /b %EXITCODE%

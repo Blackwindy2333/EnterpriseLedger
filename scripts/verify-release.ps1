@@ -16,6 +16,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# 输出统一为 UTF-8：被 build-release.ps1 以管道调用（或单独重定向输出）时中文不乱码
+try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch { }
+
 $out = [System.IO.Path]::GetFullPath($OutDir)
 $script:fails = New-Object System.Collections.Generic.List[string]
 $script:passes = New-Object System.Collections.Generic.List[string]
