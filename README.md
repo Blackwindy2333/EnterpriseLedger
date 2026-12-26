@@ -35,12 +35,14 @@
 
 ```
 EnterpriseLedger\
+├── build.cmd                                ★ 双击一键编译 Release x86（产物在 src\EnterpriseLedger\bin\x86\Release）
 ├── EnterpriseLedger.sln                     解决方案（Debug|x86、Release|x86）
 ├── README.md                                本文件
 ├── LICENSE
 ├── docs\
 │   └── 部署到Win7.md                         Win7 前置补丁、部署、自检与常见问题
 ├── scripts\
+│   ├── build-release.ps1                     一键编译脚本（PowerShell 实现，由 build.cmd 调用）
 │   └── verify-release.ps1                    交付前打包自检脚本
 ├── src\
 │   └── EnterpriseLedger\
@@ -78,7 +80,24 @@ EnterpriseLedger\
 - vstest：`D:\Microsoft Visual Studio\18\Community\Common7\IDE\Extensions\TestPlatform\vstest.console.exe`
 - NuGet 镜像源（优先使用）：`https://repo.huaweicloud.com/repository/nuget/v3/index.json`
 
-### 3.1 还原依赖（首次 / 清理后）
+### 3.1 一键编译（双击 `build.cmd`，推荐）
+
+1. 在资源管理器中双击仓库根目录的 `build.cmd`（不是 `scripts\build-release.ps1`）。
+2. 弹出黑色窗口后等待十几秒，看到绿色「编译成功！」即完成，按回车关闭窗口。
+3. 产物：`src\EnterpriseLedger\bin\x86\Release\EnterpriseLedger.exe`，整个 `Release` 目录就是可拷走运行的绿色版。
+
+脚本会自动完成：定位 MSBuild（优先 vswhere，其次常见 VS 安装路径与 PATH，也可用环境变量 `MSBUILD_EXE` 指定）→ 还原 NuGet 依赖（优先华为云镜像，失败自动回退 `nuget.org`，也可用环境变量 `NUGET_SOURCE` 指定源）→ 以 `Release | x86` 重新生成 `EnterpriseLedger.csproj` → 运行 `scripts\verify-release.ps1` 做交付自检 → 全过程写入 `build.log`（已在 `.gitignore` 中忽略）。失败时窗口会停留并显示原因，退出码非 0。
+
+命令行 / CI 用法（不等待回车）：
+
+```powershell
+.\build.cmd -NoPause            # 镜像优先，不暂停
+.\build.cmd -NoMirror -NoPause  # 直接使用 nuget.org，不暂停
+```
+
+> **换行约定**：`build.cmd`、`scripts\build-release.ps1`、`scripts\verify-release.ps1` 在工作区为 CRLF（PowerShell 脚本另带 UTF-8 BOM，兼容 Windows PowerShell 5.1）；`.gitattributes` 以 `*.cmd text eol=crlf`、`*.bat text eol=crlf`、`*.ps1 text eol=crlf` 锁定，git 仓库内部统一按 LF 存储，任何平台检出到工作区都是可执行的 CRLF 版本。
+
+### 3.2 手动还原依赖（一键编译已自动完成）
 
 ```powershell
 $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
@@ -88,7 +107,7 @@ $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 
 也可以在 Visual Studio 中打开 `EnterpriseLedger.sln`，选择 `Release | x86` 生成（NuGet 包还原由 IDE 完成）。
 
-### 3.2 生成 Release x86
+### 3.3 手动生成 Release x86
 
 ```powershell
 & $msb "EnterpriseLedger.sln" /p:Configuration=Release /p:Platform=x86 /t:Build /v:minimal /nologo
@@ -98,7 +117,7 @@ $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 - 构建后目标 `VerifyWin7Compat` 会强制校验：目标框架 v4.8、PlatformTarget x86、`x86\SQLite.Interop.dll`、`NLog.config`、全部依赖 DLL、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一条不满足构建直接失败。
 - `CopyRbushSignedAlias` 会把包内实际文件名 `RBush.dll` 复制为清单要求的 `RBush.Signed.dll`。
 
-### 3.3 运行测试
+### 3.4 运行测试
 
 ```powershell
 & "D:\Microsoft Visual Studio\18\Community\Common7\IDE\Extensions\TestPlatform\vstest.console.exe" `
@@ -204,7 +223,8 @@ daysToEnd < 0   → 警示「已过期 N 天」
 ## 10. 验证记录（本交付）
 
 - Release | x86 构建成功（`VerifyWin7Compat` 通过）。
-- 全部自动化测试通过（见第 3.3 节，共 44 个：36 个单元测试 + 8 个界面冒烟测试）。
+- 双击 `build.cmd`（命令行 `build.cmd -NoPause`）一键编译实测通过：删除 `src\EnterpriseLedger\bin`、`obj` 后可从镜像源还原、Rebuild 并完成 30 项交付自检；`build.log` 已生成（未纳入 git）。
+- 全部自动化测试通过（见第 3.4 节，共 44 个：36 个单元测试 + 8 个界面冒烟测试）。
 - 将 `bin\x86\Release\` 整目录复制到一个干净临时目录后启动验证：窗口标题「企业台账管理系统」正常、`Data\` `Backup\` `Logs\` `Export\` 自动创建、`Data\ledger.db` 初始化、首次运行日志包含 `64bit进程 = False` 与 `.NETFramework,Version=v4.8`、无 Error；第二次启动自动生成 `Backup\auto_*.db`。
 - 交付路径 `D:\WorkBuddyWorkspace\EnterpriseLedger\` 包含完整解决方案、`src\EnterpriseLedger\bin\x86\Release\` 构建产物与 `docs\部署到Win7.md`。
 - **未完成的环境验证**：Win7 实机启动（本机为 Windows 11，无 Win7 环境）。请按 [docs/部署到Win7.md](docs/部署到Win7.md) 的「首次启动自检」在目标 Win7 SP1 机器上确认 `OS = Microsoft Windows NT 6.1.7601 Service Pack 1` 与 `64bit进程 = False`。

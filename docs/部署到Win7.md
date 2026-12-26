@@ -155,6 +155,8 @@ D:\企业台账\
 
 ## 七、开发者：构建与打包自检
 
+在源码仓库根目录**双击 `build.cmd`** 可一键完成「定位 MSBuild → 还原依赖（华为云镜像优先）→ Release x86 重新生成 → 交付自检」，结束时窗口停留显示结果；命令行可用 `build.cmd -NoPause`。等价的命令行步骤如下：
+
 ```powershell
 $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 & $msb "EnterpriseLedger.sln" /t:Restore /p:Configuration=Release /p:Platform=x86 `
