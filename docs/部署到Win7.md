@@ -169,7 +169,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 
 构建后目标 `VerifyWin7Compat` 已强制的校验项：`TargetFrameworkVersion == v4.8`、`PlatformTarget` 为 x86 或 x64 且与 `Platform` 一致、`$(Platform)\SQLite.Interop.dll`（x86 为 `x86\SQLite.Interop.dll`，x64 为 `x64\SQLite.Interop.dll`）存在、`NLog.config` 存在、全部运行时 DLL 已复制、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一失败构建直接失败。
 
-`app.manifest` 明确了 Win7 `supportedOS` GUID `{35138b9a-5d96-4fbd-8e2d-a2440225f93a}`，仅使用 Win7 支持的 `dpiAware` 节点。
+`app.manifest` 明确了 Win7 `supportedOS` GUID `{35138b9a-5d96-4fbd-8e2d-a2440225f93a}`，不声明任何 DPI 节点。高 DPI 适配改由 `App.config` 的 `System.Windows.Forms.ApplicationConfigurationSection` → `DpiAwareness=PerMonitorV2` 在运行时设置：Win10 1703+ 使用 PerMonitorV2，Win8.1 使用 PerMonitor，Win7/8 由 WinForms 4.8 回落为系统级 DPI 感知（`SetProcessDPIAware`）。窗体仍为 `AutoScaleMode.Font`、微软雅黑 9pt、96 DPI 设计基准，首次显示前由 `Theme.ScaleFormForDpi` 按 `当前DPI / 96` 等比缩放整窗；Win7 在 100% 缩放下不做任何缩放，行为与旧版一致。**请勿给 `app.manifest` 添加 `dpiAware` 节点**：清单优先级高于 `App.config`，会覆盖运行时 DPI 配置并重新在 Win10 上造成位图拉伸模糊（构建的 `VerifyWin7Compat` 仍会拦截 `dpiAwareness`）。
 
 > **可选 x64 构建**：x64 是附加选项，不属于 Win7 推荐交付。命令 `build.cmd -NoPause -Restore -BuildX64`，或 `& $msb "src\EnterpriseLedger\EnterpriseLedger.csproj" /p:Configuration=Release /p:Platform=x64 /t:Rebuild /v:minimal /nologo`，产物在 `src\EnterpriseLedger\bin\x64\Release\`；自检用 `powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -Platform x64`（会校验 PE Machine = 0x8664，其余 30 项与 x86 相同）。交付给 Win7 仍请使用 `bin\x86\Release\` 并在目标机按第四节核对 `64bit进程 = False`。
 
@@ -180,10 +180,11 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 **已在开发机完成（Windows 11，进程为 32 位托管进程）：**
 
 - Release | x86 构建成功，`VerifyWin7Compat` 通过；
-- 自动化测试全部通过（36 个单元测试 + 8 个界面冒烟测试，共 44 个）；
+- 自动化测试全部通过（38 个单元测试 + 8 个界面冒烟测试，共 46 个，含高 DPI 回归 `DpiScalingTests`）；
+- 高 DPI 显示实测（开发机 200% / 192 DPI）：进程 DPI 感知为 PerMonitor，主窗体 2534×1529、提醒中心 2026×1311 物理像素，整窗等比放大、文字清晰、无裁剪；96 DPI 下不做缩放；
 - 将 `bin\x86\Release\` 整目录复制到干净临时目录（无源码、无 NuGet 的独立文件夹）启动：主窗口正常显示、四个运行目录与 `Data\ledger.db` 自动创建、日志含 `64bit进程 = False` 与 `TargetFramework=.NETFramework,Version=v4.8`、无 ERROR；第二次启动生成 `Backup\auto_*.db`；
 - `EnterpriseLedger.exe.config` 含 `System.Memory`、`System.Buffers`、`System.Numerics.Vectors`、`System.Runtime.CompilerServices.Unsafe` 的 `bindingRedirect`；
-- `app.manifest` 含 Win7 GUID 且无 `dpiAwareness`；PE 头为 x86（0x014C）；
+- `app.manifest` 含 Win7 GUID 且不含任何 DPI 节点（`dpiAware` / `dpiAwareness` 均无）；`EnterpriseLedger.exe.config` 含 `System.Windows.Forms.ApplicationConfigurationSection` 的 `DpiAwareness=PerMonitorV2`；PE 头为 x86（0x014C）；
 - `x86\SQLite.Interop.dll` 未发现对 VC++ 运行库 DLL 的导入依赖。
 - （可选）Release | x64 构建成功，`VerifyWin7Compat` 通过，`verify-release.ps1 -Platform x64` 30 项自检通过（PE Machine = 0x8664，x86/x64 两个 `SQLite.Interop.dll` 均就位）；x64 产物复制到干净临时目录启动验证：进程存活、`Data\ledger.db` 自动创建、日志初始化完成、无 ERROR；
 

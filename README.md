@@ -28,6 +28,7 @@
 | 系统设置 | 自动备份保留份数（默认 10，至少 1）、日志总量上限（默认 32 MB，至少 1 KB）、提醒提前天数（默认 30，范围 0–365） |
 | 日志 | NLog 按天写入 `Logs\ledger-{日期}.log`（UTF-8），记录启动环境（OS / CLR / 64bit进程 / 目录 / 版本）、数据库迁移、备份、清理、提醒计算与异常；启动时日志总量超过阈值会按时间清理最早的文件 |
 | 健壮性 | 全局异常处理（界面线程异常记录 + 友好提示；后台线程异常写日志）；所有数据库访问参数化；SQLite 外键开启、事务保证一致性 |
+| 高 DPI 显示 | `App.config` 启用运行时 DPI 感知（Win10 1703+ 为 PerMonitorV2、Win8.1 为 PerMonitor、Win7/8 回落 System DPI aware）；窗体按 96 DPI 设计基准等比缩放，125% / 150% / 175% / 200% 缩放下文字清晰、布局不裁剪；96 DPI 下保持原始设计尺寸 |
 
 ---
 
@@ -47,8 +48,8 @@ EnterpriseLedger\
 ├── src\
 │   └── EnterpriseLedger\
 │       ├── EnterpriseLedger.csproj           经典 csproj，net48，x86（默认）/ x64（可选），构建后 Win7 兼容性校验
-│       ├── App.config                        supportedRuntime v4.0 / .NETFramework 4.8
-│       ├── app.manifest                      Win7 supportedOS、dpiAware（不含 dpiAwareness）
+│       ├── App.config                        supportedRuntime v4.0 / .NETFramework 4.8；WinForms 高 DPI 配置（DpiAwareness=PerMonitorV2）
+│       ├── app.manifest                      Win7 supportedOS（不声明任何 DPI 节点，DPI 感知由 App.config 在运行时启用）
 │       ├── NLog.config                       日志目标（程序目录\Logs\ledger-{shortdate}.log）
 │       ├── Program.cs                        启动流程 + 全局异常处理
 │       ├── Core\                             路径（AppPaths）、数据库连接/PRAGMA（DbContext）、
@@ -142,6 +143,7 @@ $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 
 - 输出：`src\EnterpriseLedger\bin\x86\Release\`（绿色文件夹，直接拷走即可运行）。
 - 构建后目标 `VerifyWin7Compat` 会强制校验：目标框架 v4.8、PlatformTarget 为 x86 或 x64 且与 `Platform` 一致、`$(Platform)\SQLite.Interop.dll`（x86 为 `x86\SQLite.Interop.dll`，x64 为 `x64\SQLite.Interop.dll`）、`NLog.config`、全部依赖 DLL、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一条不满足构建直接失败。
+- 高 DPI：`App.config` 的 `System.Windows.Forms.ApplicationConfigurationSection` 写入 `DpiAwareness=PerMonitorV2`（构建后进入 `EnterpriseLedger.exe.config`）；`app.manifest` 不写任何 DPI 节点。`Theme.ApplyForm` 在窗体首次显示前调用 `Theme.ScaleFormForDpi`，以当前 DPI 下字体实测尺寸还原 96 DPI 设计基准并交给 WinForms 的 `AutoScaleMode.Font` 机制递归缩放整棵控件树。
 - `CopyRbushSignedAlias` 会把包内实际文件名 `RBush.dll` 复制为清单要求的 `RBush.Signed.dll`。
 - 可选 x64：`.\build.cmd -NoPause -Restore -BuildX64`，或 `& $msb "src\EnterpriseLedger\EnterpriseLedger.csproj" /p:Configuration=Release /p:Platform=x64 /t:Rebuild /v:minimal /nologo`；输出在 `src\EnterpriseLedger\bin\x64\Release\`。`EnterpriseLedger.sln` 仅包含 x86 配置，x64 由 csproj 的 `Release|x64` / `Debug|x64` 配置提供，构建脚本直接编译 csproj。
 - 交付自检脚本可按平台运行：`powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -Platform x64`（x86 时为默认值，可不写）。
@@ -166,6 +168,13 @@ $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 3. 启动时若存在提醒（交租提醒或合同到期提醒），会先弹出「提醒中心」；主窗体顶部状态栏始终汇总显示当前企业数、逾期笔数、待交笔数、合同将到期份数。
 4. 主窗体：左侧为企业列表（搜索 + 状态下拉筛选 + 新增 / 编辑 / 删除 / 刷新 / 提醒按钮），右侧依次为「企业信息 + 特别需求」「合同列表」「租金段列表」「走访记录」。选中企业后右侧自动联动；同一企业有多份合同时，选中哪份合同，下方就显示哪份合同的租金段。
 5. 导出：菜单「文件 → 导出 Excel」选择保存位置，默认文件名 `企业台账_yyyyMMdd_HHmmss.xlsx`；导出自带年度对账校验。
+
+### 4.1 高 DPI 显示适配（文字清晰不模糊）
+
+- 根因：清单里写 `dpiAware=true` 只让进程做“系统 DPI 感知”（Win10 上按系统缩放虚拟化或位图拉伸），并且各窗体尺寸是按 96 DPI 的像素硬编码，系统字体按磅值放大后会出现“字大了、框没大”的裁剪。
+- 方案：`App.config` 声明 `DpiAwareness=PerMonitorV2`，由 WinForms 4.8 在运行时按系统版本设置进程 DPI 感知（Win10 1703+ → PerMonitorV2，Win8.1 → PerMonitor，Win7/8 → System DPI aware，Win7 可正常运行）；清单中不再放 DPI 节点（`dpiAwareness` 节点 Win7 不支持，构建校验仍会拦截）。
+- 布局：所有窗体仍用 `Theme.ApplyForm` 的 `AutoScaleMode.Font` 与微软雅黑 9pt 设计字体；`Theme` 在窗体首次显示前（`Load`）调用 `ScaleFormForDpi`，把当前 DPI 的字体实测尺寸折算回 96 DPI 基准赋给 `AutoScaleDimensions`，WinForms 随即按 `当前DPI / 96` 递归缩放客户区、控件位置 / 大小 / 边距与最小尺寸。在 125% / 150% / 175% / 200% 缩放下整窗等比放大、文字按真实像素绘制，96 DPI 下完全不做缩放。
+- 已实测：本机 200%（192 DPI）下主窗体 2534×1529 物理像素、提醒中心 2026×1311，布局完整、文字清晰；进程 DPI 感知为 PerMonitor。回归测试 `DpiScalingTests` 守卫配置文件与 96 DPI 不变性。
 
 ---
 
@@ -254,7 +263,8 @@ daysToEnd < 0   → 警示「已过期 N 天」
 - Release | x86 与 Release | x64 构建成功（`VerifyWin7Compat` 均通过）。
 - 构建菜单与命令行开关实测通过：删除 `src\EnterpriseLedger\bin`、`obj` 后，`build.cmd -NoPause`（旧默认完整 x86）与 `build.cmd -NoPause -Restore -BuildX64`（从干净状态仅还原 + 编译 x64）均可从镜像源还原、Rebuild 并完成各自 30 项交付自检；`-Restore` 单独还原、`-BuildX86`、`-Restore -BuildX86 -BuildX64`、`-VerifyX86`、`-VerifyX64` 以及 `-Menu` 各分支（直接回车默认完整 x86、退出、无效输入、仅自检）均实测退出码 0；x64 产物 PE 头为 0x8664；`build.log` 已生成（未纳入 git）。
 - x64 产物 `bin\x64\Release\` 整目录复制到干净临时目录启动验证：进程存活、`Data\ledger.db` 自动创建（114,688 字节）、日志含「数据库迁移完成：user_version=1」「数据库初始化完成」，无 Error。
-- 全部自动化测试通过（见第 3.4 节，共 44 个：36 个单元测试 + 8 个界面冒烟测试）。
+- 全部自动化测试通过（见第 3.4 节，共 46 个：38 个单元测试 + 8 个界面冒烟测试；新增 `DpiScalingTests` 2 个）。
+- 高 DPI 实测（本机 2880×1800、200% 缩放 / 192 DPI）：进程 DPI 感知为 PerMonitor（`GetProcessDpiAwareness = 2`），用探针对 WinForms 真实窗口截图核对：主窗体 2534×1529、提醒中心 2026×1311 物理像素，控件 / 表格 / 按钮 / 状态栏完整等比放大、文字边缘锐利无模糊、无裁剪；自动化测试 46 项全通过（`dotnet test` 不适用于经典 csproj，使用 MSBuild 编译测试工程后经 vstest.console 运行）。
 - 将 `bin\x86\Release\` 整目录复制到一个干净临时目录后启动验证：窗口标题「企业台账管理系统」正常、`Data\` `Backup\` `Logs\` `Export\` 自动创建、`Data\ledger.db` 初始化、首次运行日志包含 `64bit进程 = False` 与 `.NETFramework,Version=v4.8`、无 Error；第二次启动自动生成 `Backup\auto_*.db`。
 - 交付路径 `D:\WorkBuddyWorkspace\EnterpriseLedger\` 包含完整解决方案、`src\EnterpriseLedger\bin\x86\Release\` 构建产物与 `docs\部署到Win7.md`。
 - **未完成的环境验证**：Win7 实机启动（本机为 Windows 11，无 Win7 环境）。请按 [docs/部署到Win7.md](docs/部署到Win7.md) 的「首次启动自检」在目标 Win7 SP1 机器上确认 `OS = Microsoft Windows NT 6.1.7601 Service Pack 1` 与 `64bit进程 = False`。

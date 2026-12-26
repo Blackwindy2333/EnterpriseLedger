@@ -44,13 +44,45 @@ namespace EnterpriseLedger.UI
         // 窗体
         // ------------------------------------------------------------------
 
-        /// <summary>应用统一字体与 AutoScaleMode.Font（规范要求所有窗体一致）。</summary>
+        /// <summary>
+        /// 应用统一字体与 AutoScaleMode.Font（规范要求所有窗体一致）。
+        /// 高 DPI 适配：通过 App.config 启用 PerMonitorV2 后，控件使用系统真实 DPI 渲染（文字清晰）；
+        /// 但各窗体的像素布局是按 96 DPI（设计基准）写的，需要在控件树搭完后按 DPI 等比缩放一次，
+        /// 否则会出现“字大了、框没大”的裁剪。见 <see cref="ScaleFormForDpi"/>。
+        /// </summary>
         public static void ApplyForm(Form form)
         {
             form.AutoScaleMode = AutoScaleMode.Font;
             form.Font = BaseFont;
             form.BackColor = WindowBack;
             form.ForeColor = TextMain;
+            // 窗体的构造函数里此时还没添加任何控件；等控件树搭建完成、首次显示前的 Load 事件里再做一次性缩放。
+            form.Load += OnFormLoadScale;
+        }
+
+        private static void OnFormLoadScale(object sender, EventArgs e)
+        {
+            var form = sender as Form;
+            if (form == null) return;
+            form.Load -= OnFormLoadScale;
+            ScaleFormForDpi(form);
+        }
+
+        /// <summary>
+        /// 按 96 DPI 设计基准对窗体及其全部控件做一次性自动缩放（WinForms 原生 AutoScaleMode.Font 机制）。
+        /// 做法：以“当前 DPI 下字体的实测自动缩放尺寸 × 96 / 当前 DPI”还原出 96 DPI 时的设计基准尺寸并赋给
+        /// AutoScaleDimensions；WinForms 随即计算 AutoScaleFactor = 当前尺寸 / 基准尺寸 = 当前 DPI / 96，
+        /// 递归缩放窗体的客户区、位置、大小、内外边距与最小/最大尺寸。
+        /// 96 DPI 下不做任何缩放（与改造前完全一致）；125% / 150% / 175% / 200% 等按比例放大。
+        /// </summary>
+        public static void ScaleFormForDpi(Form form)
+        {
+            int dpi = form.DeviceDpi;
+            if (dpi <= 96) return;
+            SizeF current = form.CurrentAutoScaleDimensions;
+            if (current.Width <= 0f || current.Height <= 0f) return;
+            var baseline = new SizeF(current.Width * 96f / dpi, current.Height * 96f / dpi);
+            form.AutoScaleDimensions = baseline;
         }
 
         public static void ApplyDialogForm(Form form, string title, int width, int height)

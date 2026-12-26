@@ -22,12 +22,12 @@
     </application>
   </compatibility>
 
-  <application xmlns="urn:schemas-microsoft-com:asm.v3">
-    <windowsSettings>
-      <!-- Win7 只支持 dpiAware，不支持更新的 PerMonitorV2；此处禁止出现 Win8.1+ 专属节点 -->
-      <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware>
-    </windowsSettings>
-  </application>
+  <!--
+    高 DPI 感知不在清单里声明：由 App.config 的 System.Windows.Forms.ApplicationConfigurationSection 在
+    运行时设置（Win10 1703+ → PerMonitorV2，Win8.1 → PerMonitor，Win7/8 → System DPI aware）。
+    清单里若写 DPI 感知节点会抢先占用进程 DPI 感知，使 WinForms 的 PerMonitorV2 配置失效；
+    而更高版本的 DPI 感知节点是 Win8.1+ 专属、Win7 不识别，故此处不写任何 DPI 设置节点。
+  -->
 
   <dependency>
     <dependentAssembly>
