@@ -3,16 +3,26 @@
     企业台账系统 —— 交付前打包自检脚本（在开发机或交付目录上运行）。
 
 .DESCRIPTION
-    核对「双击 exe 即可运行」所需的全部文件、x86 平台、.NET 4.8 目标框架、
+    核对「双击 exe 即可运行」所需的全部文件、平台（x86 或 x64）、.NET 4.8 目标框架、
     exe.config 的 bindingRedirect（System.Memory / System.Buffers 等）、
     Win7 清单（supportedOS GUID、无 dpiAwareness）。任何一项失败脚本以退出码 1 结束。
+
+.PARAMETER OutDir
+    要检查的 Release 输出目录。默认是 x86 的 src\EnterpriseLedger\bin\x86\Release。
+
+.PARAMETER Platform
+    期望的进程位数：x86（默认，PE Machine 0x014C）或 x64（PE Machine 0x8664）。
+    检查 x64 产物时请同时传 -Platform x64（build-release.ps1 会自动传入）。
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
     powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -OutDir "D:\WorkBuddyWorkspace\EnterpriseLedger\src\EnterpriseLedger\bin\x86\Release"
+    powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -OutDir "src\EnterpriseLedger\bin\x64\Release" -Platform x64
 #>
 param(
-    [string]$OutDir = (Join-Path $PSScriptRoot "..\src\EnterpriseLedger\bin\x86\Release")
+    [string]$OutDir = (Join-Path $PSScriptRoot "..\src\EnterpriseLedger\bin\x86\Release"),
+    [ValidateSet("x86", "x64")]
+    [string]$Platform = "x86"
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,7 +44,7 @@ function Check-True([string]$name, [bool]$condition, [string]$detail) {
     }
 }
 
-Write-Host ("交付自检目录：{0}" -f $out)
+Write-Host ("交付自检目录：{0}（平台：{1}）" -f $out, $Platform)
 if (-not (Test-Path -LiteralPath $out)) {
     Write-Host ("✗ 输出目录不存在：{0}" -f $out) -ForegroundColor Red
     exit 1
@@ -85,14 +95,21 @@ foreach ($asm in @("System.Memory", "System.Buffers", "System.Runtime.CompilerSe
 }
 
 # ---------------------------------------------------------------------------
-# 3) 可执行文件：PE 机器码 x86 + 目标框架标记
+# 3) 可执行文件：PE 机器码（x86 / x64）+ 目标框架标记
 # ---------------------------------------------------------------------------
 Write-Host "`n[3] EnterpriseLedger.exe（PE 头 / 目标框架）"
 $exePath = Join-Path $out "EnterpriseLedger.exe"
 $bytes = [System.IO.File]::ReadAllBytes($exePath)
 $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
 $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
-Check-True "PE Machine = 0x014C（x86 / 32 位进程）" ($machine -eq 0x014C) ("实际：0x{0:X4}" -f $machine)
+if ($Platform -eq "x64") {
+    $expectedMachine = 0x8664
+    $machineLabel = "PE Machine = 0x8664（x64 / 64 位进程）"
+} else {
+    $expectedMachine = 0x014C
+    $machineLabel = "PE Machine = 0x014C（x86 / 32 位进程）"
+}
+Check-True $machineLabel ($machine -eq $expectedMachine) ("实际：0x{0:X4}" -f $machine)
 $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
 Check-True "程序集标记含 .NETFramework,Version=v4.8" ($ascii.Contains(".NETFramework,Version=v4.8")) "未找到目标框架标记"
 

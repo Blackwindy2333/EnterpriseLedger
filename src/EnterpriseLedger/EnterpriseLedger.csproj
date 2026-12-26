@@ -42,6 +42,30 @@
     <ErrorReport>prompt</ErrorReport>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
+  <!-- 可选的 64 位构建（由 scripts\build-release.ps1 的「编译 x64」或 -BuildX64 触发）。
+       默认交付仍是 Release | x86；两者共用同一套源码与依赖，输出目录按平台分开。 -->
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x64' ">
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\x64\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x64' ">
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\x64\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
   <ItemGroup>
     <Reference Include="System" />
     <Reference Include="System.Core" />
@@ -94,14 +118,16 @@
     <Copy SourceFiles="$(OutDir)RBush.dll" DestinationFiles="$(OutDir)RBush.Signed.dll" />
   </Target>
 
-  <!-- ★ Win7 兼容性与绿色打包校验：任何一条不满足直接让构建失败 -->
+  <!-- ★ Win7 兼容性与绿色打包校验：任何一条不满足直接让构建失败（x86 / x64 均适用） -->
   <Target Name="VerifyWin7Compat" AfterTargets="Build" DependsOnTargets="CopyRbushSignedAlias">
     <Error Condition="'$(TargetFrameworkVersion)' != 'v4.8'"
            Text="★ 目标框架必须是 v4.8，当前是 $(TargetFrameworkVersion)。4.8.1 不支持 Win7！" />
-    <Error Condition="'$(PlatformTarget)' != 'x86'"
-           Text="★ 平台目标必须是 x86，当前是 $(PlatformTarget)。AnyCPU 会导致 SQLite.Interop.dll 加载失败！" />
-    <Error Condition="!Exists('$(OutDir)x86\SQLite.Interop.dll')"
-           Text="★ 缺少 $(OutDir)x86\SQLite.Interop.dll。请显式添加 PackageReference 到 Stub.System.Data.SQLite.Core.NetFramework。" />
+    <Error Condition="'$(PlatformTarget)' != 'x86' AND '$(PlatformTarget)' != 'x64'"
+           Text="★ 平台目标必须是 x86 或 x64，当前是 $(PlatformTarget)。AnyCPU 会导致 SQLite.Interop.dll 加载失败！" />
+    <Error Condition="'$(PlatformTarget)' != '$(Platform)'"
+           Text="★ PlatformTarget（$(PlatformTarget)）必须与 Platform（$(Platform)）一致，否则进程会加载错误位数的 SQLite.Interop.dll！" />
+    <Error Condition="!Exists('$(OutDir)$(Platform)\SQLite.Interop.dll')"
+           Text="★ 缺少 $(OutDir)$(Platform)\SQLite.Interop.dll。请显式添加 PackageReference 到 Stub.System.Data.SQLite.Core.NetFramework。" />
     <Error Condition="!Exists('$(OutDir)NLog.config')"
            Text="★ 缺少 $(OutDir)NLog.config，请设置 CopyToOutputDirectory。" />
 
@@ -149,6 +175,6 @@
     <Warning Condition="'%(PackageReference.Identity)' == 'SixLabors.Fonts' AND '%(PackageReference.Version)' != '[1.0.0, 2.0.0)'"
              Text="★ SixLabors.Fonts 版本应为 [1.0.0, 2.0.0)，当前是 %(PackageReference.Version)" />
 
-    <Message Importance="high" Text="✓ Win7 兼容性校验通过（v4.8 / x86 / 全部依赖 DLL / exe.config bindingRedirect）" />
+    <Message Importance="high" Text="✓ Win7 兼容性校验通过（v4.8 / $(Platform) / 全部依赖 DLL / exe.config bindingRedirect）" />
   </Target>
 </Project>

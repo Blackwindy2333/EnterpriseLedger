@@ -155,7 +155,7 @@ D:\企业台账\
 
 ## 七、开发者：构建与打包自检
 
-在源码仓库根目录**双击 `build.cmd`** 可一键完成「定位 MSBuild → 还原依赖（华为云镜像优先）→ Release x86 重新生成 → 交付自检」，结束时窗口停留显示结果；命令行可用 `build.cmd -NoPause`。等价的命令行步骤如下：
+在源码仓库根目录**双击 `build.cmd`** 会先显示构建菜单，可选择：完整构建 x86（默认，推荐）、完整构建 x64、完整构建 x86 + x64、仅还原 NuGet 依赖、仅编译 x86 / x64 / 两者（跳过还原）、仅运行交付自检。完成后窗口停留显示结果。命令行可用 `-NoPause` 并用 `-Restore`、`-BuildX86`、`-BuildX64`、`-VerifyX86`、`-VerifyX64` 自由组合任务，例如 `build.cmd -NoPause -Restore -BuildX64`（不带任务开关的 `build.cmd -NoPause` 仍等价于旧默认完整 x86）。等价的命令行步骤如下：
 
 ```powershell
 $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
@@ -167,9 +167,11 @@ $msb = "D:\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\MSBuild.exe"
 powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 ```
 
-构建后目标 `VerifyWin7Compat` 已强制的校验项：`TargetFrameworkVersion == v4.8`、`PlatformTarget == x86`、`x86\SQLite.Interop.dll` 存在、`NLog.config` 存在、全部运行时 DLL 已复制、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一失败构建直接失败。
+构建后目标 `VerifyWin7Compat` 已强制的校验项：`TargetFrameworkVersion == v4.8`、`PlatformTarget` 为 x86 或 x64 且与 `Platform` 一致、`$(Platform)\SQLite.Interop.dll`（x86 为 `x86\SQLite.Interop.dll`，x64 为 `x64\SQLite.Interop.dll`）存在、`NLog.config` 存在、全部运行时 DLL 已复制、`EnterpriseLedger.exe.config` 含 `bindingRedirect`、`app.manifest` 不含 `dpiAwareness`。任一失败构建直接失败。
 
 `app.manifest` 明确了 Win7 `supportedOS` GUID `{35138b9a-5d96-4fbd-8e2d-a2440225f93a}`，仅使用 Win7 支持的 `dpiAware` 节点。
+
+> **可选 x64 构建**：x64 是附加选项，不属于 Win7 推荐交付。命令 `build.cmd -NoPause -Restore -BuildX64`，或 `& $msb "src\EnterpriseLedger\EnterpriseLedger.csproj" /p:Configuration=Release /p:Platform=x64 /t:Rebuild /v:minimal /nologo`，产物在 `src\EnterpriseLedger\bin\x64\Release\`；自检用 `powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1 -Platform x64`（会校验 PE Machine = 0x8664，其余 30 项与 x86 相同）。交付给 Win7 仍请使用 `bin\x86\Release\` 并在目标机按第四节核对 `64bit进程 = False`。
 
 ---
 
@@ -183,9 +185,11 @@ powershell -ExecutionPolicy Bypass -File scripts\verify-release.ps1
 - `EnterpriseLedger.exe.config` 含 `System.Memory`、`System.Buffers`、`System.Numerics.Vectors`、`System.Runtime.CompilerServices.Unsafe` 的 `bindingRedirect`；
 - `app.manifest` 含 Win7 GUID 且无 `dpiAwareness`；PE 头为 x86（0x014C）；
 - `x86\SQLite.Interop.dll` 未发现对 VC++ 运行库 DLL 的导入依赖。
+- （可选）Release | x64 构建成功，`VerifyWin7Compat` 通过，`verify-release.ps1 -Platform x64` 30 项自检通过（PE Machine = 0x8664，x86/x64 两个 `SQLite.Interop.dll` 均就位）；x64 产物复制到干净临时目录启动验证：进程存活、`Data\ledger.db` 自动创建、日志初始化完成、无 ERROR；
 
 **尚未能在本环境验证：**
 
 - **Windows 7 SP1 实机启动**：本机没有 Win7 环境（也没有 32 位 Win7 虚拟机），因此 `OS = Microsoft Windows NT 6.1.7601 Service Pack 1` 这一行需在目标机按第四节核对。
 - Win7 安装 .NET 4.8 补丁顺序的实际效果（KB4490628 / KB4474419）需在目标机确认。
 - 「没有装 VS / NuGet 的干净机器」已用独立目录模拟验证（程序不依赖开发环境的 PATH、注册表或 NuGet 缓存），但完全独立的物理机首次启动仍建议按第四节走一遍清单。
+- 可选 x64 产物未在 Win7 x64 实机启动验证；Win7 交付建议使用 x86 产物。
