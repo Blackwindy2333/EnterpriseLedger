@@ -1,0 +1,16 @@
+# 构建产物
+bin/
+obj/
+TestResults/
+packages/
+
+# Visual Studio / Rider 用户文件
+.vs/
+*.user
+*.suo
+*.DotSettings.user
+
+# 测试与临时文件
+*.trx
+*.log
+*.tmp

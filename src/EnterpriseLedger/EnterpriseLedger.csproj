@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <Import Project="$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props" Condition="Exists('$(MSBuildExtensionsPath)\$(MSBuildToolsVersion)\Microsoft.Common.props')" />
+  <PropertyGroup>
+    <Configuration Condition=" '$(Configuration)' == '' ">Release</Configuration>
+    <Platform Condition=" '$(Platform)' == '' ">x86</Platform>
+    <ProjectGuid>{6E1B5C0A-4F3D-4A7E-9C2B-1A2B3C4D5E6F}</ProjectGuid>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>EnterpriseLedger</RootNamespace>
+    <AssemblyName>EnterpriseLedger</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <TargetFrameworkProfile />
+    <FileAlignment>512</FileAlignment>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <Deterministic>true</Deterministic>
+    <LangVersion>7.3</LangVersion>
+    <CodePage>65001</CodePage>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RestoreProjectStyle>PackageReference</RestoreProjectStyle>
+    <SatelliteResourceLanguages>zh-Hans</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Debug|x86' ">
+    <PlatformTarget>x86</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>full</DebugType>
+    <Optimize>false</Optimize>
+    <OutputPath>bin\x86\Debug\</OutputPath>
+    <DefineConstants>DEBUG;TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <PropertyGroup Condition=" '$(Configuration)|$(Platform)' == 'Release|x86' ">
+    <PlatformTarget>x86</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <DebugSymbols>true</DebugSymbols>
+    <DebugType>pdbonly</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>bin\x86\Release\</OutputPath>
+    <DefineConstants>TRACE</DefineConstants>
+    <ErrorReport>prompt</ErrorReport>
+    <WarningLevel>4</WarningLevel>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.Data" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 数据库：Stub 包必须显式引用，否则 SQLite.Interop.dll 不会复制到输出目录 -->
+    <PackageReference Include="System.Data.SQLite.Core" Version="1.0.119" />
+    <PackageReference Include="Stub.System.Data.SQLite.Core.NetFramework" Version="1.0.119" />
+
+    <!-- Excel：ClosedXML + 两个必须钉死的传递依赖 -->
+    <PackageReference Include="ClosedXML" Version="0.105.1" />
+    <PackageReference Include="SixLabors.Fonts" Version="[1.0.0, 2.0.0)" />
+    <PackageReference Include="System.Memory" Version="4.5.5" />
+    <!-- 交付清单要求随包携带 System.IO.Packaging.dll（OpenXml 的 netstandard 构建依赖它） -->
+    <PackageReference Include="System.IO.Packaging" Version="8.0.1" />
+
+    <!-- 日志 -->
+    <PackageReference Include="NLog" Version="5.5.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="**\*.cs" Exclude="bin\**\*.cs;obj\**\*.cs" />
+    <Content Include="NLog.config">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <!-- 兜底运行库：SQLite.Interop.dll 静态链接 VC 运行库，正常无需安装；
+         若目标机仍报缺少 msvcp140.dll / vcruntime140.dll，可运行 redist\vcredist_x86.exe -->
+    <Content Include="..\..\redist\vcredist_x86.exe" Condition="Exists('..\..\redist\vcredist_x86.exe')">
+      <Link>redist\vcredist_x86.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <EmbeddedResource Include="Sql\V1__init.sql" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="App.config" />
+    <None Include="app.manifest" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+
+  <!-- 交付清单兼容：RBush.Signed 包内实际文件名为 RBush.dll，额外复制一份清单要求的别名文件 -->
+  <Target Name="CopyRbushSignedAlias" AfterTargets="Build" Condition="Exists('$(OutDir)RBush.dll')">
+    <Copy SourceFiles="$(OutDir)RBush.dll" DestinationFiles="$(OutDir)RBush.Signed.dll" />
+  </Target>
+
+  <!-- ★ Win7 兼容性与绿色打包校验：任何一条不满足直接让构建失败 -->
+  <Target Name="VerifyWin7Compat" AfterTargets="Build" DependsOnTargets="CopyRbushSignedAlias">
+    <Error Condition="'$(TargetFrameworkVersion)' != 'v4.8'"
+           Text="★ 目标框架必须是 v4.8，当前是 $(TargetFrameworkVersion)。4.8.1 不支持 Win7！" />
+    <Error Condition="'$(PlatformTarget)' != 'x86'"
+           Text="★ 平台目标必须是 x86，当前是 $(PlatformTarget)。AnyCPU 会导致 SQLite.Interop.dll 加载失败！" />
+    <Error Condition="!Exists('$(OutDir)x86\SQLite.Interop.dll')"
+           Text="★ 缺少 $(OutDir)x86\SQLite.Interop.dll。请显式添加 PackageReference 到 Stub.System.Data.SQLite.Core.NetFramework。" />
+    <Error Condition="!Exists('$(OutDir)NLog.config')"
+           Text="★ 缺少 $(OutDir)NLog.config，请设置 CopyToOutputDirectory。" />
+
+    <!-- 校验：app.manifest 不得含 Win7 不支持的 DPI 感知节点（关键字用变量拼出，避免本文件自身命中） -->
+    <PropertyGroup>
+      <_ManifestContent>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\app.manifest'))</_ManifestContent>
+      <_BadDpiNode>dpiAwareness</_BadDpiNode>
+    </PropertyGroup>
+    <Error Condition="$(_ManifestContent.Contains('$(_BadDpiNode)'))"
+           Text="★ app.manifest 含 Win7 不支持的 DPI 感知节点，会导致 Win7 启动失败！请删除。" />
+
+    <!-- 校验：所有运行时依赖 DLL 必须复制到输出目录（确保双击 exe 即可运行） -->
+    <ItemGroup>
+      <_MustHaveDll Include="System.Data.SQLite.dll" />
+      <_MustHaveDll Include="x86\SQLite.Interop.dll" />
+      <_MustHaveDll Include="ClosedXML.dll" />
+      <_MustHaveDll Include="ClosedXML.Parser.dll" />
+      <_MustHaveDll Include="DocumentFormat.OpenXml.dll" />
+      <_MustHaveDll Include="DocumentFormat.OpenXml.Framework.dll" />
+      <_MustHaveDll Include="System.IO.Packaging.dll" />
+      <_MustHaveDll Include="ExcelNumberFormat.dll" />
+      <_MustHaveDll Include="Microsoft.Bcl.HashCode.dll" />
+      <_MustHaveDll Include="RBush.dll" />
+      <_MustHaveDll Include="RBush.Signed.dll" />
+      <_MustHaveDll Include="SixLabors.Fonts.dll" />
+      <_MustHaveDll Include="System.Buffers.dll" />
+      <_MustHaveDll Include="System.Memory.dll" />
+      <_MustHaveDll Include="System.Runtime.CompilerServices.Unsafe.dll" />
+      <_MustHaveDll Include="NLog.dll" />
+      <_MustHaveDll Include="$(AssemblyName).exe" />
+      <_MustHaveDll Include="$(AssemblyName).exe.config" />
+      <_MustHaveDll Include="NLog.config" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(OutDir)%(_MustHaveDll.Identity)')"
+           Text="★ 缺少依赖文件: $(OutDir)%(_MustHaveDll.Identity)。请确认该引用的「复制本地」= True。" />
+
+    <!-- 校验：exe.config 必须含 bindingRedirect（ClosedXML 走 netstandard2.0） -->
+    <PropertyGroup>
+      <_ExeConfigContent Condition="Exists('$(OutDir)$(AssemblyName).exe.config')">$([System.IO.File]::ReadAllText('$(OutDir)$(AssemblyName).exe.config'))</_ExeConfigContent>
+    </PropertyGroup>
+    <Error Condition="!$(_ExeConfigContent.Contains('bindingRedirect'))"
+           Text="★ exe.config 缺少 bindingRedirect。System.Memory 等垫片程序集会在运行时抛 FileLoadException。" />
+
+    <!-- 校验：SixLabors.Fonts 必须钉死在 1.x（2.0+ 商业授权、3.0 仅 net8.0） -->
+    <Warning Condition="'%(PackageReference.Identity)' == 'SixLabors.Fonts' AND '%(PackageReference.Version)' != '[1.0.0, 2.0.0)'"
+             Text="★ SixLabors.Fonts 版本应为 [1.0.0, 2.0.0)，当前是 %(PackageReference.Version)" />
+
+    <Message Importance="high" Text="✓ Win7 兼容性校验通过（v4.8 / x86 / 全部依赖 DLL / exe.config bindingRedirect）" />
+  </Target>
+</Project>
