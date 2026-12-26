@@ -145,16 +145,20 @@ namespace EnterpriseLedger.Tests
                     var wp = wb.Worksheet("收款明细");
                     string[] payHeaders = { "企业名称", "合同编号", "租金段起", "租金段止", "交租日期", "收款日期", "收款金额", "备注" };
                     for (int i = 0; i < payHeaders.Length; i++) Assert.Equal(payHeaders[i], wp.Cell(1, i + 1).GetString());
-                    Assert.Equal(3, wp.LastRowUsed().RowNumber());
                     Assert.Equal(1, wp.SheetView.SplitRow);
                     Assert.True(wp.AutoFilter.IsEnabled);
                     Assert.Equal(HeaderBg.Color.ToArgb(), wp.Cell(1, 1).Style.Fill.BackgroundColor.Color.ToArgb());
                     var amounts = new List<decimal>();
                     var payDates = new List<DateTime>();
+                    var yearTotals = new SortedDictionary<int, decimal>();
                     for (int r = 2; r <= 3; r++)
                     {
                         amounts.Add(wp.Cell(r, 7).GetValue<decimal>());
                         payDates.Add(wp.Cell(r, 6).GetValue<DateTime>().Date);
+                        int payYear = wp.Cell(r, 6).GetValue<DateTime>().Year;
+                        decimal cur;
+                        yearTotals.TryGetValue(payYear, out cur);
+                        yearTotals[payYear] = cur + wp.Cell(r, 7).GetValue<decimal>();
                         Assert.Equal("导出测试企业", wp.Cell(r, 1).GetString());
                         Assert.Equal("HT-2026-001", wp.Cell(r, 2).GetString());
                     }
@@ -163,6 +167,16 @@ namespace EnterpriseLedger.Tests
                     Assert.Equal(new[] { 400m, 1000m }, amounts);
                     Assert.Equal(1400m, amounts.Sum());
                     Assert.Equal(new[] { today.AddDays(-20), today.AddDays(-1) }, payDates);
+                    // 底部按收款日期所属年份合计（每年一行，金额与明细相加一致、加粗）
+                    int totalRow = 4;
+                    foreach (var kv in yearTotals)
+                    {
+                        Assert.Equal(kv.Key + " 年合计", wp.Cell(totalRow, 1).GetString());
+                        Assert.Equal(kv.Value, wp.Cell(totalRow, 7).GetValue<decimal>());
+                        Assert.True(wp.Cell(totalRow, 1).Style.Font.Bold);
+                        totalRow++;
+                    }
+                    Assert.Equal(totalRow - 1, wp.LastRowUsed().RowNumber());
 
                     // ---------------- 汇总 ----------------
                     var wsum = wb.Worksheet("汇总");
@@ -184,6 +198,11 @@ namespace EnterpriseLedger.Tests
                     Assert.Equal(1400m, wsum.Cell(rYear, 3).GetValue<decimal>());
                     Assert.Equal("共 2 笔", wsum.Cell(rYear, 4).GetString());
                     Assert.Equal(2, wsum.SheetView.SplitRow);
+                    Assert.True(wsum.AutoFilter.IsEnabled);
+                    Assert.Equal(XLPageOrientation.Landscape, wsum.PageSetup.PageOrientation);
+                    Assert.Equal("0.00", wsum.Cell(rTotal, 2).Style.NumberFormat.Format);
+                    Assert.Equal("0.00%", wsum.Cell(rTotal, 5).Style.NumberFormat.Format);
+                    Assert.True(wsum.Row(2).Height > 0);
 
                     // ---------------- 走访记录 ----------------
                     var wv = wb.Worksheet("走访记录");
@@ -197,6 +216,9 @@ namespace EnterpriseLedger.Tests
                     // 走访记录按走访日期倒序（最新在前）
                     Assert.Contains("第二次走访", wv.Cell(2, 3).GetString());
                     Assert.Contains("第一次走访", wv.Cell(3, 3).GetString());
+                    // 长走访内容开启自动换行（不能被通用样式覆盖成 false）
+                    Assert.True(wv.Cell(2, 3).Style.Alignment.WrapText);
+                    Assert.True(wv.Cell(3, 3).Style.Alignment.WrapText);
                     Assert.Equal(today.AddDays(-1), wv.Cell(2, 2).GetValue<DateTime>());
                     Assert.Equal(today.AddDays(-3), wv.Cell(3, 2).GetValue<DateTime>());
                 }
